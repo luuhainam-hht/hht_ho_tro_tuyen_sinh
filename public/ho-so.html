@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="/img/icon-192.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preload" href="/fonts/be-vietnam-pro-vietnamese-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/app.css?v=20261205a">
+  <link rel="stylesheet" href="/css/app.css?v=20261206a">
 </head>
 <body>
   <div data-layout="header"></div>
@@ -34,17 +34,18 @@
         <p id="progress-text" class="small mt-xs">Chọn đối tượng để bắt đầu.</p>
         <div id="missing" class="small"></div>
         <div class="btn-row no-print mt-s">
-          <a class="btn btn--tag" id="to-booking" href="/dat-lich.html">Đặt lịch nộp hồ sơ</a>
+          <button class="btn btn--tag" type="button" id="to-booking" data-action="to-booking" aria-describedby="booking-hint">Đặt lịch nộp hồ sơ</button>
           <button class="btn" type="button" data-action="print">In danh mục hồ sơ</button>
         </div>
+        <p id="booking-hint" class="small muted mt-xs mb-0 no-print"></p>
         <p class="btn-row no-print mt-s">Có thể nộp trực tiếp tại trường, gửi bưu điện, hoặc <a href="/huong-dan-dang-ky.html">đăng ký trực tuyến</a>.</p>
       </aside>
     </div></section>
   </main>
   <div data-layout="footer"></div>
-  <script src="/js/apiClient.js?v=20261205a"></script>
-  <script src="/js/actionDelegate.js?v=20261205a"></script>
-  <script src="/js/common.js?v=20261205a"></script>
-  <script src="/js/pages/checklist.js?v=20261205a"></script>
+  <script src="/js/apiClient.js?v=20261206a"></script>
+  <script src="/js/actionDelegate.js?v=20261206a"></script>
+  <script src="/js/common.js?v=20261206a"></script>
+  <script src="/js/pages/checklist.js?v=20261206a"></script>
 </body>
 </html>

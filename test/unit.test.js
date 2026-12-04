@@ -249,6 +249,9 @@ test('phân quyền: Phòng Tuyển sinh và Cán bộ Khoa', () => {
   assert.deepEqual(permissionsOf('FACULTY').sort(), ['ADMISSION_INFO', 'AUDIT_VIEW', 'FAQ_EDIT', 'FEE_MANAGE', 'KB_VIEW', 'MAJOR_DELETE', 'MAJOR_MANAGE']);
   assert.ok(permissionsOf('ADMISSION_OFFICE').includes('LEVEL_MANAGE') && permissionsOf('ADMISSION_OFFICE').includes('APPOINTMENT_CONFIG'));
   assert.ok(!permissionsOf('FACULTY').includes('LEVEL_MANAGE'));
+  // Danh mục giấy tờ cần chuẩn bị: chỉ Phòng Tuyển sinh + Quản trị hệ thống
+  assert.ok(permissionsOf('ADMISSION_OFFICE').includes('DOC_CHECKLIST_MANAGE'));
+  for (const r of ['FACULTY', 'ADVISOR', 'LEADER']) assert.ok(!permissionsOf(r).includes('DOC_CHECKLIST_MANAGE'), r);
   const { PERMISSION_GROUPS } = require('../src/constants/roles');
   assert.deepEqual(permissionsOf('SUPER_ADMIN').sort(), Object.keys(PERMISSION_GROUPS).sort());
   assert.ok(!permissionsOf('FACULTY').includes('CONFIG'));

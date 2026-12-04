@@ -13,7 +13,7 @@ const v = require('../utils/validate');
 const ah = require('../utils/asyncHandler');
 const { HttpError } = require('../utils/httpError');
 const { requirePermission } = require('../middleware/auth');
-const { LEVELS, COPY_TYPES } = require('../constants/catalog');
+const { LEVELS, COPY_TYPES, AUDIENCES } = require('../constants/catalog');
 const { hasPermission } = require('../middleware/auth');
 const { FACULTY_SCOPED_ROLES } = require('../constants/roles');
 const majorRepository = require('../repositories/majorRepository');
@@ -86,7 +86,7 @@ function itemFields(body, { creating = false } = {}) {
     title: v.str(body, 'title', { label: 'Tiêu đề', max: 300, required: creating }) ?? undefined,
     detail: v.str(body, 'detail', { label: 'Nội dung', max: 3000 }) ?? undefined,
     audience: v.str(body, 'audience', { label: 'Đối tượng / nhóm', max: 120 }) ?? undefined,
-    code: v.str(body, 'code', { label: 'Mã giấy tờ', max: 30 }) ?? undefined,
+    code: v.str(body, 'code', { label: 'Mã giấy tờ', max: 40 }) ?? undefined,
     note: v.str(body, 'note', { max: 1000 }) ?? undefined,
     is_mandatory: v.bool(body, 'isMandatory') ?? undefined,
     copy_type: v.oneOf(body, 'copyType', Object.keys(COPY_TYPES)) ?? undefined,
@@ -147,6 +147,25 @@ async function savePrograms(c, code, programs) {
 }
 
 const definedOnly = (o) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined));
+
+/**
+ * Mã giấy tờ (DOC_CHECKLIST) là khóa thí sinh tick khi đặt lịch: chữ in hoa không dấu, số, gạch dưới (2–40 ký tự).
+ * Để trống -> tự sinh từ tên giấy tờ ("Giấy khám sức khỏe" -> GIAY_KHAM_SUC_KHOE).
+ */
+const DOC_CODE = /^[A-Z0-9_]{2,40}$/;
+function slugDocCode(raw) {
+  return String(raw || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'D')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 36).replace(/_+$/, '');
+}
+function normalizeDocCode(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+  const code = slugDocCode(raw);
+  if (!DOC_CODE.test(code)) throw new HttpError(400, 'Mã giấy tờ gồm 2–40 ký tự: chữ in hoa không dấu, số, gạch dưới (vd: GIAY_KHAM_SK)');
+  return code;
+}
+function assertDocAudience(audience) {
+  if (!AUDIENCES[audience]) throw new HttpError(400, `Đối tượng hồ sơ không hợp lệ (chọn: ${Object.values(AUDIENCES).join('; ')})`);
+}
 
 /** So sánh trước/sau để nhật ký ghi rõ trường nào đổi từ gì sang gì. */
 function diff(before, after, keys) {
@@ -314,6 +333,33 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
   async function assertMajorExists(c, majorCode) {
     if (majorCode && !(await majorRepository.findByCode(c, majorCode))) throw new HttpError(400, 'Ngành áp dụng không tồn tại');
   }
+  /** Danh mục giấy tờ quyết định thí sinh có được đặt lịch -> chỉ Phòng Tuyển sinh và Quản trị hệ thống sửa. */
+  function assertDocManager(user, kind) {
+    if (kind === 'DOC_CHECKLIST' && !hasPermission(user, 'DOC_CHECKLIST_MANAGE')) {
+      throw new HttpError(403, 'Chỉ Phòng Tuyển sinh và Quản trị hệ thống được sửa danh mục giấy tờ cần chuẩn bị');
+    }
+  }
+  /** Mã giấy tờ không trùng trong cùng đối tượng + năm tuyển sinh (trùng -> checkbox của hai giấy dính nhau). */
+  async function docCodeTaken(c, { audience, code, exceptId = null }) {
+    const { rows } = await c.query(
+      `SELECT 1 FROM admission_items WHERE kind = 'DOC_CHECKLIST' AND admission_year = ? AND audience = ? AND code = ?
+         AND (?::bigint IS NULL OR id <> ?) LIMIT 1`, [year(), audience, code, exceptId, exceptId],
+    );
+    return rows.length > 0;
+  }
+  async function resolveDocCode(c, { audience, code, title, exceptId = null }) {
+    if (code) {
+      if (await docCodeTaken(c, { audience, code, exceptId })) throw new HttpError(409, `Mã giấy tờ ${code} đã có trong danh mục của đối tượng này`);
+      return code;
+    }
+    const base = slugDocCode(title) || 'GIAY_TO';
+    const seed = DOC_CODE.test(base) ? base : `GT_${base}`.slice(0, 36);
+    for (let n = 1; n < 100; n += 1) {
+      const candidate = n === 1 ? seed : `${seed}_${n}`;
+      if (!(await docCodeTaken(c, { audience, code: candidate, exceptId }))) return candidate;
+    }
+    throw new HttpError(409, 'Không tự sinh được mã giấy tờ, vui lòng nhập mã');
+  }
 
   items.get('/', ah(async (req, res) => {
     const all = await admissionItemRepository.listAllForAdmin(db, year());
@@ -322,18 +368,27 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
       own ? 'SELECT code, name, faculty FROM majors WHERE faculty = ? ORDER BY name' : 'SELECT code, name, faculty FROM majors ORDER BY faculty, name',
       own ? [scopedFaculty(req.user)] : [],
     );
+    const canManageDocs = hasPermission(req.user, 'DOC_CHECKLIST_MANAGE');
     res.json({
-      items: all.map((i) => ({ ...i, can_edit: !own || (FACULTY_KINDS.includes(i.kind) && own.has(i.major_code)) })),
-      majors: majorList, scopeFaculty: scopedFaculty(req.user),
+      items: all.map((i) => ({
+        ...i,
+        can_edit: i.kind === 'DOC_CHECKLIST' ? canManageDocs : !own || (FACULTY_KINDS.includes(i.kind) && own.has(i.major_code)),
+      })),
+      majors: majorList, scopeFaculty: scopedFaculty(req.user), canManageDocs,
     });
   }));
 
   items.post('/', ah(async (req, res) => {
     const kind = v.oneOf(req.body, 'kind', ITEM_KINDS, { required: true, label: 'Loại mục' });
     const fields = itemFields(req.body, { creating: true });
+    assertDocManager(req.user, kind);
     const item = await db.withTransaction(async (c) => {
       assertFacultyItem(await facultyMajorCodes(c, req.user), { kind, majorCode: fields.major_code });
       await assertMajorExists(c, fields.major_code);
+      if (kind === 'DOC_CHECKLIST') {
+        assertDocAudience(fields.audience);
+        fields.code = await resolveDocCode(c, { audience: fields.audience, code: normalizeDocCode(fields.code), title: fields.title });
+      }
       const created = await admissionItemRepository.insert(c, { ...definedOnly(fields), kind, admission_year: year() });
       await auditRepository.insert(c, { actorId: req.user.id, action: 'ADMISSION_ITEM_CREATE', targetType: 'ADMISSION_ITEM', targetId: created.id, payload: { kind, title: created.title }, ip: req.ip });
       return created;
@@ -348,8 +403,17 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
     const item = await db.withTransaction(async (c) => {
       const cur = await admissionItemRepository.findByIdForUpdate(c, id);
       if (!cur) throw new HttpError(404, 'Không tìm thấy mục');
+      assertDocManager(req.user, cur.kind);
       const own = await facultyMajorCodes(c, req.user);
       assertFacultyItem(own, { kind: cur.kind, majorCode: cur.major_code });
+      if (cur.kind === 'DOC_CHECKLIST') {
+        const audience = fields.audience !== undefined ? fields.audience : cur.audience;
+        assertDocAudience(audience);
+        const wanted = fields.code !== undefined ? normalizeDocCode(fields.code) : cur.code;
+        // Xóa trắng mã khi sửa -> giữ mã cũ (mã là khóa thí sinh đã tick, không để rỗng).
+        const code = await resolveDocCode(c, { audience, code: wanted || cur.code, title: fields.title || cur.title, exceptId: id });
+        if (code !== cur.code) fields.code = code; else delete fields.code;
+      }
       if (fields.major_code !== undefined) { assertFacultyItem(own, { kind: cur.kind, majorCode: fields.major_code }); await assertMajorExists(c, fields.major_code); }
       const from = fields.date_from !== undefined ? fields.date_from : cur.date_from && String(cur.date_from).slice(0, 10);
       const to = fields.date_to !== undefined ? fields.date_to : cur.date_to && String(cur.date_to).slice(0, 10);
@@ -367,6 +431,7 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
     const removed = await db.withTransaction(async (c) => {
       const cur = await admissionItemRepository.findByIdForUpdate(c, id);
       if (!cur) throw new HttpError(404, 'Không tìm thấy mục');
+      assertDocManager(req.user, cur.kind);
       assertFacultyItem(await facultyMajorCodes(c, req.user), { kind: cur.kind, majorCode: cur.major_code });
       await admissionItemRepository.remove(c, id);
       await auditRepository.insert(c, { actorId: req.user.id, action: 'ADMISSION_ITEM_DELETE', targetType: 'ADMISSION_ITEM', targetId: id, payload: { kind: cur.kind, title: cur.title, detail: cur.detail }, ip: req.ip });

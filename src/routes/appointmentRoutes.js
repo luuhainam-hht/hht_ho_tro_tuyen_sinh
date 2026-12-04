@@ -5,7 +5,8 @@ const v = require('../utils/validate');
 const ah = require('../utils/asyncHandler');
 const { AUDIENCES } = require('../constants/catalog');
 
-const DOC_CODE = /^[A-Z_]{2,40}$/;
+// Mã giấy tờ: chữ in hoa không dấu, số, gạch dưới (mã do Phòng Tuyển sinh đặt có thể có số, vd HS01).
+const DOC_CODE = /^[A-Z0-9_]{2,40}$/;
 
 module.exports = function appointmentRoutes({ appointmentService, otpService, visitorHash, limits }) {
   const r = express.Router();

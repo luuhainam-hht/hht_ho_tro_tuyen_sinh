@@ -8,6 +8,8 @@
  *  - FACULTY           Cán bộ Khoa: như Phòng Tuyển sinh nhưng chỉ trong KHOA MÌNH (staff.faculty): sửa/thêm ngành
  *                      và bảng thông tin tuyển sinh theo hệ; thêm/sửa mục hồ sơ, đợt, liên hệ gắn với ngành của khoa.
  *  - ADVISOR           Cán bộ tư vấn: trả lời câu hỏi chuyển cán bộ, lịch hẹn, soạn FAQ.
+ * Danh mục giấy tờ cần chuẩn bị (DOC_CHECKLIST) chỉ Phòng Tuyển sinh và Quản trị hệ thống được sửa: danh mục này
+ * quyết định thí sinh có được đặt lịch hay không, nên các vai trò khác chỉ xem.
  */
 const ROLES = Object.freeze({
   SUPER_ADMIN: 'SUPER_ADMIN', LEADER: 'LEADER', ADMISSION_OFFICE: 'ADMISSION_OFFICE', FACULTY: 'FACULTY', ADVISOR: 'ADVISOR',
@@ -26,6 +28,7 @@ const PERMISSION_GROUPS = Object.freeze({
   FAQ_APPROVE: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE'],
   MAJOR_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'FACULTY', 'ADVISOR'],       // FACULTY bị giới hạn trong khoa mình
   ADMISSION_INFO: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'FACULTY', 'ADVISOR'],     // hồ sơ, đợt, hướng dẫn, liên hệ, giải thích hệ (FACULTY: mục của ngành thuộc khoa mình)
+  DOC_CHECKLIST_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                     // thêm/sửa/xóa danh mục giấy tờ cần chuẩn bị (trang Hồ sơ + bước 1 đặt lịch)
   CONTACT_CONFIG: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                           // hotline, email, địa chỉ nộp hồ sơ…
   HANDOFF: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'ADVISOR'],
   ANALYTICS: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'ADVISOR'],

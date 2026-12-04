@@ -125,8 +125,10 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
     const needOtp = Boolean(otpService?.required() && contactPhone);
     if (needOtp && !otpToken) throw new HttpError(400, 'Vui lòng xác thực số điện thoại bằng mã OTP', 'OTP_REQUIRED');
     const check = await evaluateChecklist({ audience, majorCode, confirmedDocCodes });
-    if (configService.get('APPOINTMENT_REQUIRE_COMPLETE') && !check.complete) {
-      throw Object.assign(new HttpError(409, 'Bạn cần chuẩn bị đủ giấy tờ bắt buộc trước khi đặt lịch'), { details: check.missingMandatory });
+    // Mặc định bật: thiếu giấy bắt buộc thì không cho đặt (giao diện đã chặn ở bước 1, đây là chốt chặn phía máy chủ).
+    if (configService.getOr('APPOINTMENT_REQUIRE_COMPLETE', true) && !check.complete) {
+      const names = check.missingMandatory.map((m) => m.title).join('; ');
+      throw Object.assign(new HttpError(409, `Bạn cần đánh dấu đủ giấy tờ bắt buộc trước khi đặt lịch. Còn thiếu: ${names}`, 'CHECKLIST_INCOMPLETE'), { details: check.missingMandatory });
     }
     if ((contactPhone || contactEmail) && consent !== true) {
       throw new HttpError(400, 'Bạn cần đồng ý cho nhà trường dùng thông tin liên hệ để nhắc lịch');

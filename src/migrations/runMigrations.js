@@ -129,6 +129,16 @@ const MIGRATIONS = [
             'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND'));
           ${SEED_QUESTIONS_SQL}`,
   },
+  {
+    // Đặt lịch chỉ khi đủ giấy tờ bắt buộc (bật mặc định, Phòng Tuyển sinh tắt được ở Cài đặt).
+    // Chuẩn hóa mã giấy tờ: mục do cán bộ thêm trước đây có thể thiếu mã -> thí sinh không tick được khi đặt lịch.
+    id: '2026-12-06-booking-require-complete-doc-codes',
+    sql: `UPDATE system_configs SET value = 'true', is_public = TRUE WHERE key = 'APPOINTMENT_REQUIRE_COMPLETE';
+          UPDATE admission_items SET code = upper(regexp_replace(btrim(code), '[^A-Za-z0-9_]+', '_', 'g'))
+           WHERE kind = 'DOC_CHECKLIST' AND code IS NOT NULL AND btrim(code) <> '' AND code !~ '^[A-Z0-9_]{2,40}$';
+          UPDATE admission_items SET code = 'GT_' || id
+           WHERE kind = 'DOC_CHECKLIST' AND (code IS NULL OR btrim(code) = '' OR code !~ '^[A-Z0-9_]{2,40}$');`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {

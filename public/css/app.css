@@ -760,3 +760,14 @@ td.custom-support { text-align: left; }
 .fee-title-cell { min-width: 11rem; }
 .fee-admin-grid { grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr); }
 .otp-row input::placeholder { letter-spacing: normal; font-weight: 400; }
+
+/* Đặt lịch chỉ khi đủ giấy bắt buộc: nút "khóa" vẫn bấm được để chỉ ra giấy còn thiếu */
+.btn.is-locked { opacity: 0.55; cursor: not-allowed; }
+.btn.is-locked:hover { filter: none; }
+.doc.doc--missing { border-color: var(--stop); background: var(--stop-bg); animation: doc-shake .35s ease-in-out 1; }
+@keyframes doc-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { .doc.doc--missing { animation: none; } }
+.doc-status { display: grid; gap: 6px; }
+.doc-status:empty { display: none; }
+.text-stop { color: var(--stop); }
+.doc-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; color: var(--steel); }

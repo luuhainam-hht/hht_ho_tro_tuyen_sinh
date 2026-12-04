@@ -2,7 +2,8 @@
   'use strict';
   const { fmtDate, weekday, params } = hht;
   const state = {
-    step: 0, audience: params().get('audience') || 'CHINH_QUY', majorCode: params().get('major') || '', items: [], confirmed: new Set(), days: [], day: null, slotId: null,
+    // Không đoán đối tượng: vào thẳng trang phải tự chọn; đi từ trang Hồ sơ thì mang theo đối tượng đã chọn ở đó.
+    step: 0, audience: params().get('audience') || null, fromChecklist: params().get('from') === 'ho-so', majorCode: params().get('major') || '', items: [], confirmed: new Set(), days: [], day: null, slotId: null,
     majors: [], contact: {}, otp: { phone: null, token: null, sentAt: 0, wait: 60, demo: null },
   };
   let cfg = {};
@@ -15,19 +16,74 @@
     });
   }
 
+  const STORE_KEY = 'hht.checklist';   // dùng chung với trang Hồ sơ: tick ở đâu cũng được giữ ở bên kia
+  const requireComplete = () => cfg.APPOINTMENT_REQUIRE_COMPLETE !== false;
+
   async function loadChecklist() {
-    const res = await apiClient.post('/api/appointments/checklist/evaluate', { audience: state.audience, confirmedDocCodes: [...state.confirmed] });
+    if (!state.audience) { state.items = []; return; }
+    const res = await apiClient.post('/api/appointments/checklist/evaluate', { audience: state.audience, confirmedDocCodes: [] });
     state.items = res.items;
     try {
-      const saved = JSON.parse(localStorage.getItem('hht.checklist') || '{}')[state.audience] || [];
+      const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}')[state.audience] || [];
       if (!state.confirmed.size) saved.forEach((c) => state.confirmed.add(c));
     } catch { /* bỏ qua */ }
+    // Bỏ mã không còn trong danh mục (Phòng Tuyển sinh vừa xóa/đổi giấy tờ).
+    const valid = new Set(state.items.map((i) => i.code));
+    [...state.confirmed].forEach((c) => { if (!valid.has(c)) state.confirmed.delete(c); });
+  }
+
+  function saveChecked() {
+    if (!state.audience) return;
+    try {
+      const all = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+      all[state.audience] = [...state.confirmed];
+      localStorage.setItem(STORE_KEY, JSON.stringify(all));
+    } catch { /* chế độ riêng tư */ }
+  }
+
+  /** Điều kiện qua bước 1: đã chọn đối tượng, đã tick giấy tờ và đủ mọi giấy bắt buộc. */
+  function docStatus() {
+    const mandatory = state.items.filter((i) => i.is_mandatory);
+    const missing = mandatory.filter((i) => !state.confirmed.has(i.code));
+    let reason = null;
+    if (!state.audience) reason = 'Chọn đối tượng nộp hồ sơ';
+    else if (requireComplete() && state.items.length && !state.confirmed.size) reason = 'Đánh dấu các giấy tờ bạn đã chuẩn bị';
+    else if (requireComplete() && missing.length) reason = `Còn thiếu ${missing.length} giấy bắt buộc`;
+    return { mandatory, missing, ok: !reason, reason };
+  }
+
+  function renderDocStatus() {
+    const box = $('#doc-status');
+    if (!box) return;
+    const s = docStatus();
+    const have = s.mandatory.length - s.missing.length;
+    // CSP chặn thuộc tính style nội tuyến -> đặt độ rộng qua CSSOM.
+    const bar = el('span');
+    if (s.mandatory.length) bar.style.width = `${(have / s.mandatory.length) * 100}%`;
+    box.replaceChildren(
+      state.audience && s.mandatory.length ? el('div', { class: 'progress', 'aria-hidden': 'true' }, bar) : null,
+      state.audience ? el('p', { class: 'small mt-xs mb-0' }, `Đã có ${have}/${s.mandatory.length} giấy bắt buộc`) : null,
+      s.ok ? (state.audience ? el('p', { class: 'badge badge--go' }, s.missing.length ? 'Có thể tiếp tục – giấy còn thiếu sẽ ghi trên phiếu hẹn' : 'Đã đủ giấy tờ bắt buộc') : null)
+        : el('p', { class: 'small mb-0 text-stop' }, `${s.reason} để chọn ngày giờ.`,
+          s.missing.length && state.confirmed.size ? el('span', {}, ' Còn thiếu: ', s.missing.map((m) => m.title).join(', '), '.') : null));
+    const next = $('#to-step2');
+    if (next) { next.classList.toggle('is-locked', !s.ok); next.setAttribute('aria-disabled', String(!s.ok)); }
+  }
+
+  /** Bấm "Chọn ngày giờ" khi chưa đủ điều kiện: báo lý do, tô đỏ giấy còn thiếu, cuộn tới chỗ cần làm. */
+  function blockStep1(s) {
+    toast(s.reason + (s.missing.length && state.confirmed.size ? `: ${s.missing.map((m) => m.title).join(', ')}` : ''), 'error');
+    if (!state.audience) { $('.choice-grid .choice')?.focus(); $('fieldset')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    $$('#docs .doc').forEach((d) => d.classList.toggle('doc--missing', s.missing.some((m) => m.code === $('input', d).value) || (!state.confirmed.size && !s.missing.length)));
+    const first = $$('#docs .doc.doc--missing')[0] || $('#docs .doc');
+    first?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('input', first)?.focus({ preventScroll: true });
   }
 
   async function step1() {
     const meta = await hht.meta();
-    await loadChecklist();
     cfg = meta.config || {};
+    await loadChecklist();
     const majors = (await apiClient.get('/api/handbook/majors')).majors;
     state.majors = majors;
     const label = (m) => {
@@ -42,12 +98,21 @@
         el('select', { id: 'major' }, el('option', { value: '' }, 'Chưa chọn'), majors.map((m) => el('option', { value: m.code, selected: m.code === state.majorCode, disabled: m.quota_status?.status === 'FULL' }, label(m))))),
       el('div', { id: 'major-quota' }),
       el('fieldset', {}, el('legend', {}, 'Giấy tờ bạn đã chuẩn bị'),
+        !state.audience ? el('p', { class: 'note small mb-0' }, 'Chọn đối tượng ở trên để hiện danh mục giấy tờ cần chuẩn bị.')
+          : state.fromChecklist && state.confirmed.size ? el('p', { class: 'note small' }, 'Đã lấy các giấy tờ bạn đánh dấu ở trang Hồ sơ. Kiểm tra lại rồi bấm "Chọn ngày giờ".') : null,
         el('ul', { class: 'doc-list', id: 'docs' }, state.items.map((i) => el('li', {}, el('label', { class: 'doc' },
           el('input', { type: 'checkbox', value: i.code, checked: state.confirmed.has(i.code) }),
           el('span', {}, el('strong', {}, i.title, ' ', el('span', { class: `badge ${i.is_mandatory ? 'badge--stop' : ''}` }, i.is_mandatory ? 'Bắt buộc' : 'Nếu thuộc diện')), el('span', { class: 'small' }, i.detail))))))),
-      el('p', { class: 'small muted' }, 'Chưa đủ giấy vẫn đặt lịch được; danh sách còn thiếu sẽ hiện trên phiếu hẹn để bạn chuẩn bị.'),
-      el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary', 'data-action': 'next' }, 'Chọn ngày giờ'))));
-    $('#docs').addEventListener('change', (e) => { if (e.target.checked) state.confirmed.add(e.target.value); else state.confirmed.delete(e.target.value); });
+      el('div', { id: 'doc-status', class: 'doc-status', 'aria-live': 'polite' }),
+      requireComplete() ? null : el('p', { class: 'small muted' }, 'Chưa đủ giấy vẫn đặt lịch được; danh sách còn thiếu sẽ hiện trên phiếu hẹn để bạn chuẩn bị.'),
+      el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary', id: 'to-step2', 'data-action': 'next' }, 'Chọn ngày giờ'))));
+    $('#docs').addEventListener('change', (e) => {
+      if (e.target.checked) state.confirmed.add(e.target.value); else state.confirmed.delete(e.target.value);
+      e.target.closest('.doc')?.classList.remove('doc--missing');
+      saveChecked();
+      renderDocStatus();
+    });
+    renderDocStatus();
     const showQuota = () => {
       const m = state.majors.find((x) => x.code === state.majorCode);
       const q = m?.quota_status;
@@ -175,7 +240,11 @@
     audience: async (b) => { state.audience = b.dataset.value; state.confirmed.clear(); await render(); },
     day: (b) => { state.day = b.dataset.value; state.slotId = null; return render(); },
     slot: (b) => { state.slotId = Number(b.dataset.value); return render(); },
-    next: () => { state.step += 1; return render(); },
+    next: () => {
+      if (state.step === 0) { const s = docStatus(); if (!s.ok) { blockStep1(s); return undefined; } }
+      if (state.step === 1 && !state.slotId) { toast('Chọn khung giờ trước khi tiếp tục', 'error'); return undefined; }
+      state.step += 1; return render();
+    },
     back: () => { state.step -= 1; return render(); },
     async 'otp-send'(b) {
       const phone = normPhone(state.contact.contactPhone);
@@ -226,6 +295,7 @@
         toast(e.message, 'error');
         if (e.code === 'OTP_INVALID') { state.otp.token = null; refreshOtp(); }
         if (e.code === 'QUOTA_FULL') { state.step = 0; state.majorCode = ''; render(); }
+        if (e.code === 'CHECKLIST_INCOMPLETE') { state.step = 0; render(); }   // danh mục vừa đổi: quay lại bước giấy tờ
         if (e.status === 409 && /hết chỗ|đã đóng|quá sát|đủ .* hồ sơ/.test(e.message)) { state.step = 1; state.slotId = null; render(); }
       }
     },

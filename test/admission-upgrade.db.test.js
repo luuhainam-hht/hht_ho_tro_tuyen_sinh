@@ -48,6 +48,8 @@ before(async () => {
   await createStaff(ctx.db, 'khoacntt', 'FACULTY', { faculty: CNTT });
   await createStaff(ctx.db, 'tuvan', 'ADVISOR');
   for (const u of ['quantri', 'phongts', 'khoacntt', 'tuvan']) H[u] = await ctx.login(u);
+  // Các test ở đây không khai giấy tờ; luật "đủ giấy bắt buộc mới đặt lịch" có test riêng trong appointments.db.test.js.
+  await setConfig('APPOINTMENT_REQUIRE_COMPLETE', false);
 });
 after(() => ctx.close());
 

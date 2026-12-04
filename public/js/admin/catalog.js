@@ -280,6 +280,9 @@
   let meta = null;
   let itemMajors = [];      // ngành được phép gắn mục (Cán bộ Khoa: chỉ ngành của khoa mình)
   let itemScope = null;     // tên khoa nếu người dùng là Cán bộ Khoa
+  let canManageDocs = false; // danh mục giấy tờ: chỉ Phòng Tuyển sinh + Quản trị hệ thống sửa
+  const docAudience = () => $('#tab')?.dataset.docAudience || Object.keys(meta?.audiences || {})[0] || 'CHINH_QUY';
+  const docsOf = (aud) => items.filter((i) => i.kind === 'DOC_CHECKLIST' && i.audience === aud).sort((a, b) => (a.order_no || 0) - (b.order_no || 0) || a.id - b.id);
 
   function scheduleStatus(i) {
     if (!i.date_from && !i.date_to) return 'UNKNOWN';
@@ -295,13 +298,15 @@
 
   function itemEditor(kind, i = null) {
     const creating = !i;
-    const d = i || { is_active: true, audience: kind === 'DOC_CHECKLIST' ? 'CHINH_QUY' : '', order_no: (Math.max(0, ...items.filter((x) => x.kind === kind).map((x) => x.order_no || 0)) + 1) };
+    const pool = kind === 'DOC_CHECKLIST' ? docsOf(docAudience()) : items.filter((x) => x.kind === kind);
+    const d = i || { is_active: true, is_mandatory: true, audience: kind === 'DOC_CHECKLIST' ? docAudience() : '', order_no: (Math.max(0, ...pool.map((x) => x.order_no || 0)) + 1) };
     const isInfo = kind === 'LEVEL_INFO' || kind === 'SUPPORT_INFO';
     const fields = [];
     if (kind === 'DOC_CHECKLIST') {
       fields.push(el('div', { class: 'form-grid' },
         el('label', {}, 'Đối tượng', el('select', { name: 'audience' }, Object.entries(meta.audiences).map(([k, v]) => el('option', { value: k, selected: k === d.audience }, v)))),
-        el('label', {}, 'Mã giấy tờ', el('input', { name: 'code', value: d.code || '', maxlength: '30', placeholder: 'vd: HS01' }))));
+        el('label', {}, 'Mã giấy tờ', el('input', { name: 'code', value: d.code || '', maxlength: '40', placeholder: creating ? 'Để trống: tự sinh từ tên giấy' : '', class: 'upper' }),
+          el('span', { class: 'hint' }, 'Chữ in hoa không dấu, số, gạch dưới. Đổi mã làm mất dấu tick thí sinh đã lưu trên máy – chỉ đổi khi cần.'))));
     } else if (kind === 'SCHEDULE' || kind === 'CONTACT') {
       fields.push(el('label', {}, kind === 'SCHEDULE' ? 'Nhóm đối tượng / hệ' : 'Nhóm liên hệ',
         el('input', { name: 'audience', value: d.audience === 'ALL' ? '' : d.audience, list: `groups-${kind}`, required: true, maxlength: '120', placeholder: kind === 'SCHEDULE' ? 'vd: CĐ, TC chính quy 2026–2027' : 'vd: Hotline tuyển sinh' }),
@@ -354,12 +359,24 @@
   function viewTable(view) {
     const list = view === 'INFO' ? items.filter((i) => i.kind === 'LEVEL_INFO' || i.kind === 'SUPPORT_INFO') : items.filter((i) => i.kind === view);
     if (view === 'DOC_CHECKLIST') {
-      return admin.table(['Đối tượng', 'Giấy tờ', 'Loại bản', 'Bắt buộc', ''], list.map((i) => el('tr', {},
-        el('td', { class: 'small' }, meta.audiences[i.audience] || i.audience),
-        el('td', {}, el('strong', {}, i.title), ' ', activeBadge(i), el('div', { class: 'small muted' }, i.detail.slice(0, 200))),
-        el('td', { class: 'small' }, meta.copyTypes[i.copy_type] || '–', i.quantity ? ` × ${i.quantity}` : ''),
-        el('td', {}, i.is_mandatory === false ? 'Không' : 'Có'),
-        rowActions(i))), 'Chưa có giấy tờ');
+      const aud = docAudience();
+      const docs = docsOf(aud);
+      const mandatoryN = docs.filter((i) => i.is_active && i.is_mandatory !== false).length;
+      return [
+        el('div', { class: 'subtabs', role: 'tablist', 'aria-label': 'Đối tượng hồ sơ' }, Object.entries(meta.audiences).map(([k, v]) => el('button', {
+          class: `btn btn--sm ${k === aud ? 'btn--primary' : 'btn--ghost'}`, role: 'tab', 'aria-selected': String(k === aud), 'data-action': 'doc-audience', 'data-value': k,
+        }, `${v} (${docsOf(k).length})`))),
+        el('p', { class: 'small muted' }, `Thí sinh "${meta.audiences[aud]}" phải đánh dấu đủ ${mandatoryN} giấy Bắt buộc (đang hiển thị) mới được chọn ngày giờ đặt lịch. Bật/tắt luật này ở tab Lịch hẹn › Cài đặt ("Bắt buộc đủ giấy tờ"). `,
+          el('a', { href: `/ho-so.html?audience=${aud}`, target: '_blank', rel: 'noopener' }, 'Xem trang Hồ sơ ↗')),
+        admin.table(['Thứ tự', 'Giấy tờ', 'Loại bản', 'Bắt buộc', ''], docs.map((i, idx) => el('tr', {},
+          el('td', { class: 'nowrap' }, canManageDocs ? el('div', { class: 'btn-row nowrap' },
+            el('button', { class: 'btn btn--sm btn--ghost', type: 'button', 'data-action': 'doc-move', 'data-id': i.id, 'data-dir': '-1', disabled: idx === 0, 'aria-label': `Đưa "${i.title}" lên` }, '↑'),
+            el('button', { class: 'btn btn--sm btn--ghost', type: 'button', 'data-action': 'doc-move', 'data-id': i.id, 'data-dir': '1', disabled: idx === docs.length - 1, 'aria-label': `Đưa "${i.title}" xuống` }, '↓'))
+            : String(idx + 1)),
+          el('td', {}, el('strong', {}, i.title), ' ', activeBadge(i), el('div', { class: 'doc-code' }, i.code || '(chưa có mã)'), el('div', { class: 'small muted' }, (i.detail || '').slice(0, 200))),
+          el('td', { class: 'small' }, meta.copyTypes[i.copy_type] || '–', i.quantity ? ` × ${i.quantity}` : ''),
+          el('td', {}, i.is_mandatory === false ? el('span', { class: 'badge' }, 'Nếu thuộc diện') : el('span', { class: 'badge badge--stop' }, 'Bắt buộc')),
+          rowActions(i))), 'Chưa có giấy tờ cho đối tượng này')];
     }
     if (view === 'SCHEDULE') {
       return admin.table(['Nhóm', 'Đợt', 'Thời gian', 'Trạng thái', ''], list.map((i) => {
@@ -402,11 +419,11 @@
     id: 'admission-info', title: 'Thông tin tuyển sinh', perm: 'ADMISSION_INFO', events: ['CATALOG_UPDATED'],
     async render(root) {
       meta = await hht.meta();
-      const view0 = root.dataset.infoView || 'SCHEDULE';
+      const view0 = root.dataset.infoView || 'DOC_CHECKLIST';
       if (view0 === 'LEVELS') levelData = await apiClient.get('/api/admin/catalog/levels');
       const ir = await apiClient.get('/api/admin/catalog/admission-items');
-      items = ir.items; itemMajors = ir.majors || []; itemScope = ir.scopeFaculty || null;
-      const view = root.dataset.infoView || 'SCHEDULE';
+      items = ir.items; itemMajors = ir.majors || []; itemScope = ir.scopeFaculty || null; canManageDocs = Boolean(ir.canManageDocs);
+      const view = root.dataset.infoView || 'DOC_CHECKLIST';
       root.replaceChildren(
         itemScope ? el('p', { class: 'scope-note' }, 'Bạn đang quản lý thông tin tuyển sinh của ', el('strong', {}, `Khoa ${itemScope}`),
           '. Mục chung của Nhà trường chỉ xem; mục bạn thêm gắn với ngành của khoa và hiện trên trang chi tiết ngành. Chỉ tiêu, thời gian học, học phí, phương thức theo hệ sửa ở tab "Ngành học".') : null,
@@ -417,7 +434,8 @@
           view === 'CONTACT' ? await contactPanel() : null,
           view === 'CONTACT' ? el('div', { class: 'note small mb-m' }, 'Trang Liên hệ tự trình bày theo tên nhóm: "Địa chỉ…" (thẻ cơ sở + chỉ đường), "Nơi nộp hồ sơ", "Hotline tuyển sinh" (thẻ cán bộ: Gọi/Zalo), "Hotline…", "Điện thoại bàn", "Email", "Website / MXH". Nhiều số/email trong một mục ngăn cách bằng dấu chấm phẩy (;). ',
             el('a', { href: '/lien-he.html', target: '_blank', rel: 'noopener' }, 'Xem trang Liên hệ ↗')) : null,
-          view === 'INFO' ? null : el('div', { class: 'toolbar' }, el('button', { class: 'btn btn--sm btn--tag', type: 'button', 'data-action': 'item-new', 'data-kind': view },
+          view === 'DOC_CHECKLIST' && !canManageDocs ? el('p', { class: 'scope-note' }, 'Danh mục giấy tờ cần chuẩn bị do Phòng Tuyển sinh và Quản trị hệ thống cập nhật; bạn chỉ xem.') : null,
+          view === 'INFO' || (view === 'DOC_CHECKLIST' && !canManageDocs) ? null : el('div', { class: 'toolbar' }, el('button', { class: 'btn btn--sm btn--tag', type: 'button', 'data-action': 'item-new', 'data-kind': view },
             view === 'SCHEDULE' ? 'Thêm đợt nhận hồ sơ' : view === 'DOC_CHECKLIST' ? 'Thêm giấy tờ' : view === 'CONTACT' ? 'Thêm liên hệ' : 'Thêm bước')),
           el('div', { id: 'catalog-editor' }),
           viewTable(view)]);
@@ -477,6 +495,20 @@
     'goto-levels'() { $('#tab').dataset.infoView = 'LEVELS'; admin.show('admission-info'); },
     // Thông tin tuyển sinh
     'info-view': (b) => { $('#tab').dataset.infoView = b.dataset.value; admin.reload(); },
+    'doc-audience': (b) => { $('#tab').dataset.docAudience = b.dataset.value; admin.reload(); },
+    async 'doc-move'(b) {
+      // Đổi chỗ với giấy liền kề; đánh lại số thứ tự 1..n cho cả đối tượng để không còn hai giấy trùng thứ tự.
+      const cur = items.find((x) => String(x.id) === b.dataset.id);
+      const docs = docsOf(cur.audience);
+      const idx = docs.indexOf(cur); const to = idx + Number(b.dataset.dir);
+      if (to < 0 || to >= docs.length) return;
+      [docs[idx], docs[to]] = [docs[to], docs[idx]];
+      b.disabled = true;
+      try {
+        for (const [n, x] of docs.entries()) if ((x.order_no || 0) !== n + 1) await apiClient.put(`/api/admin/catalog/admission-items/${x.id}`, { orderNo: n + 1 });
+        admin.reload();
+      } catch (e) { toast(e.message, 'error'); b.disabled = false; }
+    },
     'item-new': (b) => showEditor(itemEditor(b.dataset.kind)),
     'item-edit'(b) { const i = items.find((x) => String(x.id) === b.dataset.id); showEditor(itemEditor(i.kind, i)); },
     async 'item-save'(f) {
@@ -484,6 +516,7 @@
       try {
         if (f.dataset.id) await apiClient.put(`/api/admin/catalog/admission-items/${f.dataset.id}`, body);
         else await apiClient.post('/api/admin/catalog/admission-items', { ...body, kind: f.dataset.kind });
+        if (f.dataset.kind === 'DOC_CHECKLIST' && body.audience) $('#tab').dataset.docAudience = body.audience;
         toast('Đã lưu – trang công khai và trợ lý cập nhật ngay', 'ok');
         admin.reload();
       } catch (e) { toast(e.message, 'error'); }

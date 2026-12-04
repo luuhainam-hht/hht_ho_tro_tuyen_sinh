@@ -235,3 +235,34 @@ test('trang giới thiệu khoa: công khai cho trang Ngành học, Phòng Tuy�
   const r = await chat('Khoa Chăm sóc sắc đẹp tuyển những ngành nào?');
   assert.match(r.answer, /khoa-csd-moi/);
 });
+
+test('Danh mục giấy tờ cần chuẩn bị: chỉ Phòng Tuyển sinh và Quản trị sửa; mã giấy tự sinh, không trùng', async () => {
+  const facultyH = await facultyLogin();
+  const body = { kind: 'DOC_CHECKLIST', audience: 'HE_9_PLUS', title: 'Giấy khám sức khỏe', detail: 'Bệnh viện cấp huyện trở lên', isMandatory: true };
+  await request(app).post('/api/admin/catalog/admission-items').set(H.advisor).send(body).expect(403);
+  await request(app).post('/api/admin/catalog/admission-items').set(facultyH).send(body).expect(403);
+  await request(app).post('/api/admin/catalog/admission-items').set(H.office).send({ ...body, audience: 'KHONG_CO' }).expect(400);
+
+  const a = (await request(app).post('/api/admin/catalog/admission-items').set(H.office).send(body).expect(201)).body.item;
+  assert.equal(a.code, 'GIAY_KHAM_SUC_KHOE');
+  const b = (await request(app).post('/api/admin/catalog/admission-items').set(H.admin).send(body).expect(201)).body.item;
+  assert.equal(b.code, 'GIAY_KHAM_SUC_KHOE_2', 'trùng tên -> mã có hậu tố');
+  await request(app).post('/api/admin/catalog/admission-items').set(H.office).send({ ...body, code: 'giay kham suc khoe' }).expect(409);
+  const c = (await request(app).post('/api/admin/catalog/admission-items').set(H.office).send({ ...body, title: 'Ảnh 3x4', code: 'anh 3x4' }).expect(201)).body.item;
+  assert.equal(c.code, 'ANH_3X4');
+
+  // Sửa: xóa trắng mã thì giữ mã cũ; đổi sang mã đã có -> 409
+  assert.equal((await request(app).put(`/api/admin/catalog/admission-items/${c.id}`).set(H.office).send({ code: '', title: 'Ảnh 3x4 (4 tấm)' }).expect(200)).body.item.code, 'ANH_3X4');
+  await request(app).put(`/api/admin/catalog/admission-items/${c.id}`).set(H.office).send({ code: 'GIAY_KHAM_SUC_KHOE' }).expect(409);
+  await request(app).put(`/api/admin/catalog/admission-items/${c.id}`).set(H.advisor).send({ title: 'x' }).expect(403);
+
+  const list = (await request(app).get('/api/admin/catalog/admission-items').set(H.advisor).expect(200)).body;
+  assert.equal(list.canManageDocs, false);
+  assert.ok(list.items.filter((i) => i.kind === 'DOC_CHECKLIST').every((i) => i.can_edit === false), 'Cán bộ tư vấn chỉ xem danh mục giấy tờ');
+  assert.equal((await request(app).get('/api/admin/catalog/admission-items').set(H.office).expect(200)).body.canManageDocs, true);
+
+  // Mã mới (có số) dùng được khi đặt lịch
+  const ev = await request(app).post('/api/appointments/checklist/evaluate').send({ audience: 'HE_9_PLUS', confirmedDocCodes: ['ANH_3X4'] }).expect(200);
+  assert.ok(ev.body.snapshot.confirmed.some((x) => x.code === 'ANH_3X4'));
+  for (const it of [a, b, c]) await request(app).delete(`/api/admin/catalog/admission-items/${it.id}`).set(H.office).expect(200);
+});

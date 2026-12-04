@@ -113,7 +113,7 @@ const CONFIG_DEFAULTS = [
   C('APPOINTMENT_MIN_LEAD_HOURS', 2, 'INT', 'Đặt trước tối thiểu (giờ)', 'Đặt trước tối thiểu (giờ)', { min: 0, max: 72 }),
   C('APPOINTMENT_MAX_ACTIVE_PER_VISITOR', 1, 'INT', 'Số lịch mỗi người', 'Số lịch đang hiệu lực tối đa mỗi người', { min: 1, max: 5 }),
   C('APPOINTMENT_MAX_RESCHEDULE', 2, 'INT', 'Số lần đổi lịch', 'Số lần đổi lịch tối đa', { min: 0, max: 10 }),
-  C('APPOINTMENT_REQUIRE_COMPLETE', false, 'BOOL', 'Bắt buộc đủ giấy tờ', 'Bắt buộc đủ giấy bắt buộc mới cho đặt lịch'),
+  C('APPOINTMENT_REQUIRE_COMPLETE', true, 'BOOL', 'Bắt buộc đủ giấy tờ', 'Thí sinh phải đánh dấu đủ giấy tờ bắt buộc (danh mục ở tab Thông tin tuyển sinh › Hồ sơ) mới được chọn ngày giờ và đặt lịch', { isPublic: true }),
   C('APPOINTMENT_REQUIRE_CONTACT', true, 'BOOL', 'Bắt buộc họ tên, SĐT, email', 'Thí sinh phải nhập họ tên, số điện thoại và email khi đặt lịch (địa chỉ thường trú không bắt buộc)', { isPublic: true }),
   C('APPOINTMENT_DAILY_LIMIT', 0, 'INT', 'Giới hạn hồ sơ mỗi ngày', 'Số hồ sơ (lịch hẹn) tối đa nhận trong một ngày; 0 = chỉ giới hạn theo sức chứa từng khung giờ. Sửa riêng từng ngày ở tab Lịch hẹn', { min: 0, max: 100000, isPublic: true }),
   C('APPOINTMENT_WARN_REMAINING', 20, 'INT', 'Báo vàng khi còn (lịch)', 'Ngày còn ít hơn hoặc bằng số chỗ này thì trang đặt lịch và trang quản trị hiện cảnh báo màu vàng', { min: 0, max: 10000, isPublic: true }),

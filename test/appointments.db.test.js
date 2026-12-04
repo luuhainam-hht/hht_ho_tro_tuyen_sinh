@@ -29,6 +29,27 @@ before(async () => {
   await createStaff(ctx.db, 'tuvan', 'ADVISOR');
   H = await ctx.login('tuvan');
   await setConfig('OTP_REQUIRED', false);
+  // Các test cũ khai thiếu giấy để kiểm tra phiếu hẹn ghi lại phần còn thiếu; luật bắt buộc đủ giấy test riêng bên dưới.
+  await setConfig('APPOINTMENT_REQUIRE_COMPLETE', false);
+});
+
+test('mặc định chỉ đặt lịch khi đã đánh dấu đủ giấy tờ bắt buộc (cả khi gọi thẳng API)', async () => {
+  await setConfig('APPOINTMENT_REQUIRE_COMPLETE', true);
+  try {
+    const slot = await insertSlot(addDays(vnToday(), 3), '19:00', 5);
+    const empty = await book(slot, { confirmedDocCodes: [] }).expect(409);
+    assert.equal(empty.body.code, 'CHECKLIST_INCOMPLETE');
+    assert.ok(empty.body.details.length > 0, 'trả danh sách giấy còn thiếu');
+    const ev = await request(app).post('/api/appointments/checklist/evaluate').send({ audience: 'CHINH_QUY', confirmedDocCodes: [] }).expect(200);
+    const mandatory = ev.body.items.filter((i) => i.is_mandatory).map((i) => i.code);
+    assert.ok(mandatory.length > 0);
+    await book(slot, { confirmedDocCodes: mandatory.slice(1) }).expect(409);
+    const ok = await book(slot, { confirmedDocCodes: mandatory }).expect(201);
+    assert.equal(ok.body.checklist.complete, true);
+    await request(app).post(`/api/appointments/${ok.body.code}/cancel`).expect(200);
+  } finally {
+    await setConfig('APPOINTMENT_REQUIRE_COMPLETE', false);
+  }
 });
 after(() => ctx.close());
 
