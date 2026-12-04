@@ -14,6 +14,22 @@ Hệ thống trợ lý ảo AI tư vấn tuyển sinh của **Trường Cao đ�
 | Nhóm thực hiện | `thanh-vien.html` | Ảnh, họ tên, chức vụ, đơn vị, trách nhiệm của thành viên làm sản phẩm. Thêm người: chép một khối `<article class="member">`, đặt ảnh vào `public/img/team/`. |
 | Chuyển cán bộ | Admin › Câu hỏi chờ cán bộ | Thí sinh đồng ý để lại liên hệ → cán bộ trả lời → có thể "Đưa vào FAQ" để Lãnh đạo duyệt. |
 
+## Nâng cấp Phòng Tuyển sinh (12/2026)
+
+| Chức năng | Ở đâu | Ghi chú |
+|---|---|---|
+| Trang Liên hệ mới | `lien-he.html` | Thẻ liên hệ nhanh, nơi nộp hồ sơ, cơ sở + "Chỉ đường", thẻ cán bộ (Gọi/Zalo), danh bạ có nút chép, giờ làm việc. Dữ liệu sửa ở Admin › Thông tin tuyển sinh › Liên hệ (nhóm được nhận dạng theo tên) và tham số `OFFICE_HOURS_TEXT`, `ZALO_OA_URL`. |
+| Hệ tuyển sinh thêm/sửa/xóa | Admin › Thông tin tuyển sinh › Hệ tuyển sinh | Bảng `admission_levels`. Cột hệ ở trang Ngành học, bảng theo hệ, bộ lọc, trợ lý đều đọc danh mục này. Không xóa được hệ còn ngành tuyển (tạm ẩn thay thế). |
+| Ngành: thêm / sửa / xóa | Admin › Ngành học | Xóa: còn lịch hẹn chưa xử lý thì hỏi xác nhận. Cán bộ Khoa chỉ xóa ngành của khoa mình. |
+| Hỗ trợ học phí 2 cách | Admin › Ngành học › Sửa | "Theo học phí đã nhập ở trên" (% Nhà nước/Doanh nghiệp, tự tính số tiền từng hệ) hoặc "Cách tính khác" (ghi bằng lời). |
+| Giới hạn chỉ tiêu ngành | Admin › Ngành học › Sửa | `majors.quota_limit`; còn ≤ ngưỡng thì báo vàng "còn N suất", đủ thì không chọn được ngành khi đặt lịch và không được gợi ý. |
+| Giới hạn hồ sơ/ngày + báo vàng | Admin › Lịch hẹn › Cài đặt / Theo ngày | `APPOINTMENT_DAILY_LIMIT`, giới hạn riêng từng ngày (`appointment_day_limits`), `APPOINTMENT_WARN_REMAINING`. |
+| Danh sách lịch hẹn, xuất Excel/CSV | Admin › Lịch hẹn › Danh sách | Lọc ngày, trạng thái, từ khóa; Excel gồm sheet "Lịch hẹn" và "Lịch sử thay đổi". |
+| Đặt lịch: liên hệ bắt buộc + địa chỉ + OTP | `dat-lich.html` | Họ tên, SĐT, email bắt buộc (`APPOINTMENT_REQUIRE_CONTACT`); địa chỉ thường trú không bắt buộc; SĐT xác thực OTP (`OTP_REQUIRED`). `OTP_MODE=DEMO` hiện mã trên màn hình để chạy thử; vận hành thật đặt `OTP_MODE=SMS` + `SMS_GATEWAY_URL` và khóa trong `.env`. |
+| Kinh phí nhập học | Admin › Kinh phí nhập học; trang chi tiết ngành, trang Hồ sơ | Học phí, khoản thu ("trong đó" không cộng tổng), thu hộ – chi hộ, học bổng đầu vào, miễn giảm theo diện kèm điều kiện. Trợ lý dùng ngay. |
+| Câu hỏi gợi ý ngành, ưu tiên ngành | Admin › Gợi ý ngành | Thêm/sửa/ẩn/xóa câu hỏi RIASEC; bật "Ưu tiên gợi ý", mức cộng `RECOMMEND_PRIORITY_BOOST`. |
+| Nhật ký thao tác | Admin › Nhật ký thao tác; Admin › Cấu hình & nhật ký | Thời gian "HH:mm dd/mm/yyyy", lọc ngày/người/thao tác, chi tiết từ → đến, xuất CSV. Phòng TS/Lãnh đạo thấy thao tác tuyển sinh; Khoa/Tư vấn thấy thao tác của mình; Quản trị thấy tất cả. |
+
 ## Chạy trên Windows (khuyên dùng)
 
 Nhấp đúp **`hht-tuyen-sinh.bat`** để mở menu:
@@ -106,7 +122,7 @@ Chỉ tài khoản **Quản trị hệ thống** thấy hai mục này.
 ## Kiểm thử
 
 ```bash
-TEST_DATABASE_URL=postgres://…/hht_test npm test   # 108 test: unit + tích hợp với PostgreSQL thật (CSDL tên phải có chữ "test")
+TEST_DATABASE_URL=postgres://…/hht_test npm test   # 117 test: unit + tích hợp với PostgreSQL thật (CSDL tên phải có chữ "test")
 npm run eval:rag                                # đánh giá trợ lý theo test/eval/golden.jsonl (CSV + tóm tắt)
 npm run report -- 2027-01-01 2027-04-30         # xuất số liệu thử nghiệm ra Excel cho báo cáo tổng kết
 ```

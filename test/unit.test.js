@@ -246,7 +246,9 @@ test('phân quyền: Phòng Tuyển sinh và Cán bộ Khoa', () => {
   const { permissionsOf } = require('../src/constants/roles');
   assert.ok(permissionsOf('ADMISSION_OFFICE').includes('ADMISSION_INFO'));
   assert.ok(permissionsOf('ADMISSION_OFFICE').includes('FAQ_APPROVE'));
-  assert.deepEqual(permissionsOf('FACULTY').sort(), ['ADMISSION_INFO', 'FAQ_EDIT', 'KB_VIEW', 'MAJOR_MANAGE']);
+  assert.deepEqual(permissionsOf('FACULTY').sort(), ['ADMISSION_INFO', 'AUDIT_VIEW', 'FAQ_EDIT', 'FEE_MANAGE', 'KB_VIEW', 'MAJOR_DELETE', 'MAJOR_MANAGE']);
+  assert.ok(permissionsOf('ADMISSION_OFFICE').includes('LEVEL_MANAGE') && permissionsOf('ADMISSION_OFFICE').includes('APPOINTMENT_CONFIG'));
+  assert.ok(!permissionsOf('FACULTY').includes('LEVEL_MANAGE'));
   const { PERMISSION_GROUPS } = require('../src/constants/roles');
   assert.deepEqual(permissionsOf('SUPER_ADMIN').sort(), Object.keys(PERMISSION_GROUPS).sort());
   assert.ok(!permissionsOf('FACULTY').includes('CONFIG'));

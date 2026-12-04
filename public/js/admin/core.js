@@ -159,7 +159,13 @@
         el('thead', {}, el('tr', {}, headers.map((h) => el('th', {}, h)))),
         el('tbody', {}, rows.length ? rows : el('tr', {}, el('td', { colspan: String(headers.length), class: 'empty' }, empty)))));
     },
-    dt: (iso) => (iso ? new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }) : ''),
+    /** Thời gian thống nhất toàn trang quản trị: "HH:mm dd/mm/yyyy" (giờ Việt Nam). */
+    dt(iso) {
+      if (!iso) return '';
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        .formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+      return `${p.hour}:${p.minute} ${p.day}/${p.month}/${p.year}`;
+    },
     policy: () => policy,
     configField, saveConfigs, passwordInput, randomPassword, formDialog, MODEL_SUGGESTIONS,
     /** Tải danh sách tham số một lần cho các tab cài đặt. */

@@ -63,7 +63,12 @@
   const params = () => new URLSearchParams(location.search);
 
   let metaPromise = null;
-  const meta = () => (metaPromise ||= apiClient.get('/api/meta'));
+  // Danh mục hệ tuyển sinh do Phòng Tuyển sinh quản lý: điền LEVEL_SHORT khi /api/meta trả về (hệ mới thêm vẫn hiện đúng tên).
+  const meta = () => (metaPromise ||= apiClient.get('/api/meta').then((m) => {
+    for (const l of m.levelList || []) LEVEL_SHORT[l.code] = l.shortName;
+    return m;
+  }));
+  const resetMeta = () => { metaPromise = null; };
 
   /**
    * Tên khoa -> liên kết tới trang giới thiệu khoa trên hht.edu.vn (cấu hình FACULTY_PAGES, Phòng Tuyển sinh sửa được).
@@ -75,6 +80,34 @@
     const hit = Object.entries(pages).find(([k]) => facultyKey(k) === facultyKey(name));
     if (!hit) return document.createTextNode(label);
     return el('a', { class: cls, href: hit[1], target: '_blank', rel: 'noopener noreferrer', title: `Giới thiệu Khoa ${name} trên website trường (mở tab mới)` }, label, el('span', { class: 'ext', 'aria-hidden': 'true' }, ' ↗'));
+  }
+
+  /**
+   * Khối "Kinh phí nhập học": khoản phải nộp (học phí, khoản thu, thu hộ – chi hộ; khoản "trong đó" nằm trong học phí),
+   * tổng phải nộp, rồi học bổng đầu vào / miễn giảm theo diện kèm điều kiện. fees = { items, total, payable, reductions, bestCase }.
+   */
+  const FEE_KIND = { TUITION: 'Học phí', FEE: 'Khoản thu', COLLECT: 'Thu hộ – chi hộ', SCHOLARSHIP: 'Học bổng đầu vào', DISCOUNT: 'Miễn giảm' };
+  function feeBox(fees, { title = 'Kinh phí nhập học', levelName = (c) => LEVEL_SHORT[c] || c } = {}) {
+    if (!fees || !fees.items?.length) return null;
+    const amt = (i) => (i.amount ? money(i.amount) : i.amount_text || '');
+    const scope = (i) => (i.level ? el('span', { class: 'fee-scope' }, levelName(i.level)) : null);
+    const payRows = fees.payable.map((i) => el('tr', { class: i.in_tuition ? 'fee-sub' : '' },
+      el('td', {}, i.in_tuition ? el('span', { class: 'fee-in' }, 'trong đó ') : null, el('strong', {}, i.title), ' ', scope(i),
+        el('span', { class: 'fee-kind' }, FEE_KIND[i.kind]), i.note ? el('div', { class: 'small muted' }, i.note) : null),
+      el('td', { class: 'fee-amt' }, amt(i))));
+    const redRows = fees.reductions.map((i) => el('li', {},
+      el('div', { class: 'fee-red-head' }, el('span', { class: `fee-pill fee-pill--${i.kind.toLowerCase()}` }, FEE_KIND[i.kind]), el('strong', {}, i.title), ' ', scope(i),
+        el('span', { class: 'fee-red-amt' }, i.amount ? `− ${money(i.amount)}` : i.amount_text || '')),
+      i.condition ? el('div', { class: 'small' }, 'Điều kiện: ', i.condition) : null,
+      i.note ? el('div', { class: 'small muted' }, i.note) : null));
+    return el('section', { class: 'fee-box' },
+      el('h3', {}, title),
+      payRows.length ? el('table', { class: 'fee-table' }, el('tbody', {}, payRows),
+        fees.total ? el('tfoot', {}, el('tr', {}, el('th', {}, 'Tổng nộp khi nhập học'), el('th', { class: 'fee-amt' }, money(fees.total)))) : null) : null,
+      redRows.length ? [el('h4', {}, 'Học bổng & miễn giảm'), el('ul', { class: 'fee-red' }, redRows)] : null,
+      fees.bestCase !== null && fees.bestCase !== undefined && fees.total && fees.reductions.some((r) => r.amount)
+        ? el('p', { class: 'fee-example' }, 'Ví dụ: đạt đủ các học bổng/miễn giảm có số tiền ở trên, số phải nộp còn khoảng ', el('strong', {}, money(fees.bestCase)), '.') : null,
+      el('p', { class: 'small muted mb-0' }, 'Mức thu cụ thể theo thông báo nhập học của Nhà trường; vui lòng hỏi Trung tâm Tuyển sinh nếu cần xác nhận.'));
   }
 
   // ---------- Khung trang ----------
@@ -201,5 +234,5 @@
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
 
-  Object.assign(window, { $, $$, el, toast, confirmDialog, openChat, hht: { LEVEL_SHORT, fmtDate, weekday, money, params, meta, facultyLink } });
+  Object.assign(window, { $, $$, el, toast, confirmDialog, openChat, hht: { LEVEL_SHORT, fmtDate, weekday, money, params, meta, resetMeta, facultyLink, feeBox } });
 })();

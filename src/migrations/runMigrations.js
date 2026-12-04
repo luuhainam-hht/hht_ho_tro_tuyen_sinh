@@ -15,6 +15,12 @@ const env = require('../config/env');
 const { CONFIG_DEFAULTS } = require('../config/configDefaults');
 const { seedAll } = require('./seedData');
 const { assertStrongPassword } = require('../utils/passwordPolicy');
+const { RIASEC_ITEMS } = require('../constants/recommendQuestionnaire');
+
+const sqlText = (x) => `'${String(x).replace(/'/g, "''")}'`;
+/** 18 câu RIASEC gốc -> bảng recommend_questions (chỉ nạp một lần). */
+const SEED_QUESTIONS_SQL = `INSERT INTO recommend_questions (code, type, text, order_no) VALUES ${
+  RIASEC_ITEMS.map((q, i) => `(${sqlText(q.id)}, ${sqlText(q.type)}, ${sqlText(q.text)}, ${i + 1})`).join(', ')} ON CONFLICT (code) DO NOTHING;`;
 
 const SCHEMA_FILE = path.join(__dirname, '..', '..', 'db', 'schema.sql');
 const MIGRATION_LOCK_KEY = 'hht_ts:migrations';
@@ -91,6 +97,37 @@ const MIGRATIONS = [
            WHERE key IN ('KB_AUTO_PUBLISH', 'AI_WEB_GENERAL_ENABLED', 'MINDTEK_ENABLED', 'RAG_ALL_YEARS')
              AND value = 'true' AND updated_by IS NULL;
           DELETE FROM answer_cache;`,
+  },
+  {
+    // Nâng cấp Phòng Tuyển sinh (12/2026):
+    //  - Hệ tuyển sinh thành danh mục sửa được (admission_levels) thay cho CHECK cố định 4 hệ.
+    //  - Ngành: giới hạn chỉ tiêu nhận hồ sơ, 2 cách tính hỗ trợ học phí, ưu tiên khi gợi ý ngành.
+    //  - Lịch hẹn: địa chỉ thường trú, đánh dấu SĐT đã xác thực OTP.
+    //  - Câu hỏi gợi ý ngành lưu trong CSDL (nạp 18 câu gốc).
+    id: '2026-12-05-admission-office-upgrade',
+    sql: `ALTER TABLE majors DROP CONSTRAINT IF EXISTS majors_levels_check;
+          ALTER TABLE major_programs DROP CONSTRAINT IF EXISTS major_programs_level_check;
+          INSERT INTO admission_levels (code, abbr, short_name, name, education_levels, order_no) VALUES
+            ('HE_9_PLUS', 'Hệ 9+', 'Hệ 9+', 'Hệ 9+ (THPT – Cao đẳng)', ARRAY['THCS'], 1),
+            ('SO_CAP', 'SC', 'Sơ cấp', 'Sơ cấp – ngắn hạn', ARRAY['THCS', 'THPT', 'HIGHER'], 2),
+            ('TRUNG_CAP', 'TC', 'Trung cấp', 'Trung cấp', ARRAY['THCS', 'THPT'], 3),
+            ('CAO_DANG', 'CĐ', 'Cao đẳng', 'Cao đẳng / CĐ liên thông', ARRAY['THPT', 'HIGHER'], 4)
+          ON CONFLICT (code) DO NOTHING;
+          ALTER TABLE major_programs DROP CONSTRAINT IF EXISTS major_programs_level_fk;
+          ALTER TABLE major_programs ADD CONSTRAINT major_programs_level_fk FOREIGN KEY (level) REFERENCES admission_levels (code) ON UPDATE CASCADE;
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS quota_limit INT CHECK (quota_limit IS NULL OR quota_limit >= 0);
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS quota_warn_at INT CHECK (quota_warn_at IS NULL OR quota_warn_at >= 0);
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS support_mode TEXT NOT NULL DEFAULT 'BY_TUITION';
+          ALTER TABLE majors DROP CONSTRAINT IF EXISTS majors_support_mode_check;
+          ALTER TABLE majors ADD CONSTRAINT majors_support_mode_check CHECK (support_mode IN ('BY_TUITION', 'CUSTOM'));
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS support_custom TEXT;
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS recommend_priority BOOLEAN NOT NULL DEFAULT FALSE;
+          ALTER TABLE appointments ADD COLUMN IF NOT EXISTS contact_address TEXT;
+          ALTER TABLE appointments ADD COLUMN IF NOT EXISTS phone_verified BOOLEAN NOT NULL DEFAULT FALSE;
+          ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_target_type_check;
+          ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR',
+            'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND'));
+          ${SEED_QUESTIONS_SQL}`,
   },
 ];
 

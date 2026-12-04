@@ -7,7 +7,7 @@ const { AUDIENCES } = require('../constants/catalog');
 
 const DOC_CODE = /^[A-Z_]{2,40}$/;
 
-module.exports = function appointmentRoutes({ appointmentService, visitorHash, limits }) {
+module.exports = function appointmentRoutes({ appointmentService, otpService, visitorHash, limits }) {
   const r = express.Router();
 
   r.get('/slots', ah(async (req, res) => res.json(await appointmentService.availableSlots({ from: v.date(req.query, 'from'), to: v.date(req.query, 'to') }))));
@@ -30,10 +30,18 @@ module.exports = function appointmentRoutes({ appointmentService, visitorHash, l
       contactName: v.str(req.body, 'contactName', { label: 'Họ tên', max: 100 }),
       contactPhone: v.phone(req.body, 'contactPhone'),
       contactEmail: v.email(req.body, 'contactEmail'),
+      contactAddress: v.str(req.body, 'contactAddress', { label: 'Địa chỉ thường trú', max: 300 }),
       consent: v.bool(req.body, 'consent', { fallback: false }),
+      otpToken: v.str(req.body, 'otpToken', { max: 100 }),
       visitorHash: visitorHash(req),
     }));
   }));
+
+  // Xác thực SĐT bằng OTP (đặt TRƯỚC '/:code').
+  r.post('/otp/send', limits.otp, ah(async (req, res) => res.json(await otpService.send(v.phone(req.body, 'phone', { required: true }), { ip: req.ip }))));
+  r.post('/otp/verify', limits.otp, ah(async (req, res) => res.json(await otpService.verify(
+    v.phone(req.body, 'phone', { required: true }), v.str(req.body, 'code', { label: 'Mã xác thực', required: true, max: 6 }),
+  ))));
 
   // Quên mã hẹn (đặt TRƯỚC '/:code'): SĐT + ngày hẹn phải khớp; giới hạn tần suất riêng.
   r.post('/recover', limits.codeRecover, ah(async (req, res) => res.json(await appointmentService.recover({

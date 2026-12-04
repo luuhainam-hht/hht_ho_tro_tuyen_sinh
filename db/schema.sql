@@ -77,7 +77,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   actor_id     BIGINT REFERENCES staff (id) ON DELETE SET NULL,
   action       TEXT NOT NULL,
   target_type  TEXT NOT NULL CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR', 'HANDOFF', 'CONFIG',
-                                                    'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY')),
+                                                    'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY',
+                                                    'LEVEL', 'FEE', 'RECOMMEND')),
   target_id    TEXT,
   reason       TEXT,
   payload      JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -168,14 +169,29 @@ CREATE INDEX IF NOT EXISTS idx_faq_document_id ON faq_entries (document_id);
 -- ---------------------------------------------------------------------------
 -- M3 – Cẩm nang số: ngành và mục tuyển sinh
 -- ---------------------------------------------------------------------------
+-- Hệ tuyển sinh (Hệ 9+, Sơ cấp, Trung cấp, Cao đẳng…): Phòng Tuyển sinh thêm/sửa/xóa trên trang quản trị.
+-- 4 hệ mặc định được nạp một lần ở migration 2026-12-05 (không nạp lại khi khởi động -> xóa là xóa hẳn).
+CREATE TABLE IF NOT EXISTS admission_levels (
+  code              TEXT PRIMARY KEY CHECK (code ~ '^[A-Z][A-Z0-9_]{1,29}$'),
+  abbr              TEXT NOT NULL CHECK (char_length(abbr) BETWEEN 1 AND 20),      -- tên viết tắt trên cột bảng: SC, TC, CĐ
+  short_name        TEXT NOT NULL CHECK (char_length(short_name) BETWEEN 1 AND 60), -- "Trung cấp"
+  name              TEXT NOT NULL CHECK (char_length(name) BETWEEN 1 AND 150),      -- "Cao đẳng / CĐ liên thông"
+  description       TEXT NOT NULL DEFAULT '',
+  education_levels  TEXT[] NOT NULL DEFAULT ARRAY['THCS', 'THPT', 'HIGHER']::text[]
+                    CHECK (education_levels <@ ARRAY['THCS', 'THPT', 'HIGHER']::text[]),  -- trình độ đầu vào được học (gợi ý ngành)
+  order_no          INT NOT NULL DEFAULT 0,
+  is_active         BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- levels là mảng vì một nghề tuyển ở nhiều hệ (9+, Trung cấp, Cao đẳng, Sơ cấp).
 CREATE TABLE IF NOT EXISTS majors (
   code                     TEXT PRIMARY KEY,
   occupation_code          TEXT,                       -- mã nghề nhà nước (có thể chưa xác minh)
   name                     TEXT NOT NULL,
   faculty                  TEXT NOT NULL,
-  levels                   TEXT[] NOT NULL DEFAULT '{}'
-                           CHECK (levels <@ ARRAY['HE_9_PLUS', 'TRUNG_CAP', 'CAO_DANG', 'SO_CAP']::text[]),
+  levels                   TEXT[] NOT NULL DEFAULT '{}',   -- mã hệ trong admission_levels (Phòng Tuyển sinh thêm/sửa được)
   levels_latest            TEXT[] NOT NULL DEFAULT '{}',
   listed_in_latest_table   BOOLEAN NOT NULL DEFAULT TRUE,
   description              TEXT NOT NULL DEFAULT '',
@@ -215,7 +231,7 @@ CREATE INDEX IF NOT EXISTS idx_majors_document_id ON majors (document_id);
 CREATE TABLE IF NOT EXISTS major_programs (
   id            BIGSERIAL PRIMARY KEY,
   major_code    TEXT NOT NULL REFERENCES majors (code) ON DELETE CASCADE ON UPDATE CASCADE,
-  level         TEXT NOT NULL CHECK (level IN ('HE_9_PLUS', 'TRUNG_CAP', 'CAO_DANG', 'SO_CAP')),
+  level         TEXT NOT NULL,                       -- FK admission_levels(code) thêm ở migration 2026-12-05
   quota_cs1     INT CHECK (quota_cs1 IS NULL OR quota_cs1 >= 0),
   quota_cs2     INT CHECK (quota_cs2 IS NULL OR quota_cs2 >= 0),
   quota_cs3     INT CHECK (quota_cs3 IS NULL OR quota_cs3 >= 0),
@@ -260,6 +276,39 @@ CREATE TABLE IF NOT EXISTS admission_items (
 CREATE INDEX IF NOT EXISTS idx_admission_items_lookup ON admission_items (admission_year, kind, audience);
 CREATE INDEX IF NOT EXISTS idx_admission_items_major  ON admission_items (major_code);
 CREATE INDEX IF NOT EXISTS idx_admission_items_doc    ON admission_items (document_id);
+
+-- Kinh phí nhập học: học phí, khoản thu (đồng phục, BHYT…), thu hộ – chi hộ, học bổng đầu vào, miễn giảm theo diện.
+-- major_code NULL = áp dụng mọi ngành; level NULL = mọi hệ. amount (đồng) hoặc amount_text ("100% học phí").
+CREATE TABLE IF NOT EXISTS enrollment_fee_items (
+  id              BIGSERIAL PRIMARY KEY,
+  major_code      TEXT REFERENCES majors (code) ON DELETE CASCADE ON UPDATE CASCADE,
+  level           TEXT REFERENCES admission_levels (code) ON DELETE SET NULL ON UPDATE CASCADE,
+  kind            TEXT NOT NULL CHECK (kind IN ('TUITION', 'FEE', 'COLLECT', 'SCHOLARSHIP', 'DISCOUNT')),
+  title           TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 200),
+  amount          BIGINT CHECK (amount IS NULL OR amount >= 0),
+  amount_text     TEXT,
+  condition       TEXT,                                -- "Điểm thi tốt nghiệp ≥ 20", "Hộ nghèo, cận nghèo"
+  in_tuition      BOOLEAN NOT NULL DEFAULT FALSE,      -- khoản nằm TRONG học phí ("trong đó 300.000 đ đồng phục")
+  note            TEXT,
+  order_no        INT NOT NULL DEFAULT 0,
+  is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+  admission_year  INT NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_fee_items_major ON enrollment_fee_items (admission_year, major_code);
+
+-- Câu hỏi trắc nghiệm sở thích (Holland RIASEC) của trang Gợi ý ngành – Phòng Tuyển sinh thêm/sửa/xóa.
+CREATE TABLE IF NOT EXISTS recommend_questions (
+  id          BIGSERIAL PRIMARY KEY,
+  code        TEXT NOT NULL UNIQUE CHECK (code ~ '^[a-z0-9_]{1,30}$'),
+  type        CHAR(1) NOT NULL CHECK (type IN ('R', 'I', 'A', 'S', 'E', 'C')),
+  text        TEXT NOT NULL CHECK (char_length(text) BETWEEN 5 AND 300),
+  order_no    INT NOT NULL DEFAULT 0,
+  is_active   BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- ---------------------------------------------------------------------------
 -- M1 – Hội thoại
@@ -491,6 +540,30 @@ CREATE TABLE IF NOT EXISTS appointment_history (
 CREATE INDEX IF NOT EXISTS idx_appointment_history_appt  ON appointment_history (appointment_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_appointment_history_actor ON appointment_history (actor_id);
 
+-- Giới hạn số hồ sơ nhận trong một ngày (ghi đè APPOINTMENT_DAILY_LIMIT cho riêng ngày đó).
+CREATE TABLE IF NOT EXISTS appointment_day_limits (
+  day           DATE PRIMARY KEY,
+  max_bookings  INT NOT NULL CHECK (max_bookings BETWEEN 0 AND 100000),
+  updated_by    BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Mã OTP xác thực số điện thoại khi đặt lịch. Chỉ lưu băm của mã và của phiếu xác thực.
+CREATE TABLE IF NOT EXISTS otp_requests (
+  id             BIGSERIAL PRIMARY KEY,
+  phone          TEXT NOT NULL,
+  code_hash      TEXT NOT NULL,
+  attempts       INT NOT NULL DEFAULT 0,
+  expires_at     TIMESTAMPTZ NOT NULL,
+  verified_at    TIMESTAMPTZ,
+  token_hash     TEXT UNIQUE,                 -- phiếu dùng một lần khi gửi đặt lịch
+  token_expires  TIMESTAMPTZ,
+  used_at        TIMESTAMPTZ,
+  ip             TEXT,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_otp_phone_created ON otp_requests (phone, created_at);
+
 -- ---------------------------------------------------------------------------
 -- Phiên bản kho tri thức: đổi khi publish/archive tài liệu hoặc duyệt/sửa FAQ của năm hiện hành.
 -- ---------------------------------------------------------------------------
@@ -506,6 +579,8 @@ SELECT md5(
   || '|' || COALESCE((SELECT max(m.updated_at)::text FROM majors m), '')
   || '|' || COALESCE((SELECT max(p.updated_at)::text || ':' || count(*)::text FROM major_programs p), '')
   || '|' || COALESCE((SELECT max(i.updated_at)::text || ':' || count(*)::text FROM admission_items i), '')
+  || '|' || COALESCE((SELECT max(f.updated_at)::text || ':' || count(*)::text FROM enrollment_fee_items f), '')
+  || '|' || COALESCE((SELECT max(l.updated_at)::text || ':' || count(*)::text FROM admission_levels l), '')
 ) AS kb_version;
 
 -- ---------------------------------------------------------------------------
@@ -515,7 +590,8 @@ DO $$
 DECLARE t TEXT;
 BEGIN
   FOREACH t IN ARRAY ARRAY['staff', 'system_configs', 'kb_documents', 'faq_entries', 'majors', 'major_programs', 'admission_items',
-                           'handoff_requests', 'jobs', 'appointment_slots', 'appointments', 'ai_api_keys']
+                           'handoff_requests', 'jobs', 'appointment_slots', 'appointments', 'ai_api_keys',
+                           'admission_levels', 'enrollment_fee_items', 'recommend_questions']
   LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_%1$s_updated_at ON %1$I', t);
     EXECUTE format('CREATE TRIGGER trg_%1$s_updated_at BEFORE UPDATE ON %1$I

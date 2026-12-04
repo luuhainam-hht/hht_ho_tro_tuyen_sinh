@@ -7,7 +7,9 @@
  */
 (function () {
   'use strict';
-  const LEVEL_ORDER = [['SO_CAP', 'SC'], ['HE_9_PLUS', 'Hệ 9+'], ['TRUNG_CAP', 'TC'], ['CAO_DANG', 'CĐ']];
+  // Hệ tuyển sinh do Phòng Tuyển sinh quản lý (tab Thông tin tuyển sinh › Hệ tuyển sinh); nạp cùng danh sách ngành.
+  let LEVELS = [];
+  const levelCols = (m = null) => LEVELS.filter((l) => l.isActive || (m && (m.levels || []).includes(l.code)) || majors.some((x) => (x.levels || []).includes(l.code)));
   const pct = (s) => { const m = /(\d{1,3})\s*%?/.exec(s || ''); return m ? Number(m[1]) : 0; };
   const vnd = (n) => (n ? `${Number(n).toLocaleString('vi-VN')} đ` : '–');
 
@@ -17,11 +19,21 @@
   let majors = [];
   let majorScope = null;
   let allFaculties = [];
+  let canDeleteMajor = false;
+
+  /** Nhãn trạng thái chỉ tiêu: vàng "Còn N suất", đỏ "Đủ chỉ tiêu". */
+  function quotaBadge(q) {
+    if (!q || q.status === 'NONE') return null;
+    if (q.status === 'FULL') return el('span', { class: 'badge badge--stop' }, 'Đủ chỉ tiêu');
+    if (q.status === 'WARN') return el('span', { class: 'badge badge--warn' }, `Còn ${q.remaining} suất`);
+    return el('span', { class: 'badge badge--go' }, `Còn ${q.remaining}/${q.limit}`);
+  }
 
   function studentShare(m) { return Math.max(0, 100 - pct(m.state_support) - pct(m.enterprise_support)); }
 
-  // ---------- Bảng thông tin tuyển sinh theo hệ (Hệ 9+, SC, TC, CĐ) ----------
-  const PROGRAM_LEVELS = [['HE_9_PLUS', 'Hệ 9+'], ['SO_CAP', 'SC – Sơ cấp'], ['TRUNG_CAP', 'TC – Trung cấp'], ['CAO_DANG', 'CĐ – Cao đẳng']];
+  // ---------- Bảng thông tin tuyển sinh theo hệ (cột = các hệ trong danh mục) ----------
+  const programLevels = (d) => LEVELS.filter((l) => l.isActive || (d.programs || []).some((p) => p.level === l.code))
+    .map((l) => [l.code, l.abbr === l.shortName ? l.shortName : `${l.abbr} – ${l.shortName}`, l.isActive]);
   const PROGRAM_ROWS = [
     ['quotaCs1', 'quota_cs1', 'Chỉ tiêu – Cơ sở 1', 'number'],
     ['quotaCs2', 'quota_cs2', 'Chỉ tiêu – Cơ sở 2', 'number'],
@@ -36,6 +48,7 @@
 
   /** Lưới nhập: cột = hệ, hàng = chỉ tiêu CS1/2/3, thời gian, học phí, phương thức. Bỏ "Có tuyển" = xóa hệ đó. */
   function programGrid(d) {
+    const PROGRAM_LEVELS = programLevels(d);
     const byLevel = Object.fromEntries((d.programs || []).map((p) => [p.level, p]));
     const input = ([field, col, label, type, placeholder], level) => {
       const v = byLevel[level]?.[col] ?? '';
@@ -48,8 +61,9 @@
     };
     const table = el('table', { class: 'program-grid' },
       el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Hệ tuyển sinh'),
-        PROGRAM_LEVELS.map(([k, label]) => el('th', { scope: 'col' },
-          el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'levels', value: k, checked: Boolean(byLevel[k]) }), label))))),
+        PROGRAM_LEVELS.map(([k, label, active]) => el('th', { scope: 'col' },
+          el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'levels', value: k, checked: Boolean(byLevel[k]) }), label),
+          active ? null : el('span', { class: 'tiny muted' }, 'Hệ đang tạm ẩn'))))),
       el('tbody', {}, PROGRAM_ROWS.map((r) => el('tr', {}, el('th', { scope: 'row' }, r[2]), PROGRAM_LEVELS.map(([k]) => el('td', {}, input(r, k)))))));
     const sync = () => PROGRAM_LEVELS.forEach(([k]) => {
       const on = table.querySelector(`input[name="levels"][value="${k}"]`).checked;
@@ -58,7 +72,7 @@
     table.addEventListener('change', (e) => { if (e.target.name === 'levels') sync(); });
     sync();
     return el('fieldset', {}, el('legend', {}, 'Thông tin tuyển sinh theo hệ'),
-      el('p', { class: 'hint' }, 'Tích "Có tuyển" ở hệ ngành này tuyển. Hiện thành bảng trên trang chi tiết ngành; trợ lý dùng ngay sau khi lưu.'),
+      el('p', { class: 'hint' }, 'Tích ô ở hệ ngành này tuyển. Hiện thành bảng trên trang chi tiết ngành; trợ lý dùng ngay sau khi lưu. Thêm/sửa/xóa hệ ở tab "Thông tin tuyển sinh › Hệ tuyển sinh".'),
       el('div', { class: 'table-wrap' }, table));
   }
 
@@ -88,26 +102,62 @@
         el('label', {}, 'Tên ngành', el('input', { name: 'name', value: d.name || '', required: true, maxlength: '200' })),
         facultyField),
       programGrid(d),
-      el('fieldset', {}, el('legend', {}, 'Hỗ trợ học phí'),
-        el('div', { class: 'admin-form-grid-3' },
-          el('label', {}, 'Nhà nước hỗ trợ (%)', el('input', { name: 'stateSupport', value: d.state_support || '', placeholder: 'vd: 70%' })),
-          el('label', {}, 'Doanh nghiệp hỗ trợ (%)', el('input', { name: 'enterpriseSupport', value: d.enterprise_support || '', placeholder: 'vd: 30%' })),
-          el('div', {}, el('span', { class: 'setting-name' }, 'Sinh viên tự đóng'), preview)),
+      el('fieldset', { class: 'support-box' }, el('legend', {}, 'Hỗ trợ học phí'),
+        el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Cách tính hỗ trợ học phí' },
+          el('label', { class: 'seg-item' }, el('input', { type: 'radio', name: 'supportMode', value: 'BY_TUITION', checked: (d.support_mode || 'BY_TUITION') === 'BY_TUITION' }),
+            el('span', {}, el('strong', {}, 'Theo học phí đã nhập ở trên'), el('small', {}, 'Nhập % Nhà nước / Doanh nghiệp hỗ trợ; hệ thống tự tính số tiền theo học phí từng hệ'))),
+          el('label', { class: 'seg-item' }, el('input', { type: 'radio', name: 'supportMode', value: 'CUSTOM', checked: d.support_mode === 'CUSTOM' }),
+            el('span', {}, el('strong', {}, 'Cách tính khác'), el('small', {}, 'Ghi bằng lời: miễn 100% giai đoạn TC, hỗ trợ theo NĐ…, mức cố định mỗi kỳ…')))),
+        el('div', { 'data-support': 'BY_TUITION' },
+          el('div', { class: 'admin-form-grid-3' },
+            el('label', {}, 'Nhà nước hỗ trợ (%)', el('input', { name: 'stateSupport', value: d.state_support || '', placeholder: 'vd: 70%' })),
+            el('label', {}, 'Doanh nghiệp hỗ trợ (%)', el('input', { name: 'enterpriseSupport', value: d.enterprise_support || '', placeholder: 'vd: 30%' })),
+            el('div', {}, el('span', { class: 'setting-name' }, 'Sinh viên tự đóng'), preview)),
+          el('div', { class: 'support-calc', id: 'support-calc' })),
+        el('div', { 'data-support': 'CUSTOM' },
+          el('label', {}, 'Mô tả cách hỗ trợ học phí', el('textarea', { name: 'supportCustom', rows: '3', maxlength: '1000', placeholder: 'vd: Miễn 100% học phí giai đoạn Trung cấp (Nghị định 81/2021); giai đoạn Cao đẳng đóng 1.800.000 đ/tháng' }, d.support_custom || ''))),
         el('label', { class: 'check mt-xs' }, el('input', { type: 'checkbox', name: 'supportNeedsVerify', checked: Boolean(d.support_needs_verify) }), 'Mức hỗ trợ học phí cần xác minh (hiện ghi chú "cần xác nhận")')),
+      el('fieldset', { class: 'quota-box' }, el('legend', {}, 'Giới hạn chỉ tiêu nhận hồ sơ'),
+        el('p', { class: 'hint' }, 'Bật khi ngành chỉ nhận một số lượng hồ sơ nhất định. Đủ chỉ tiêu thì thí sinh không chọn được ngành khi đặt lịch; sắp đủ thì hiện cảnh báo vàng "còn N suất".'),
+        el('div', { class: 'admin-form-grid-3' },
+          el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'quotaOn', checked: d.quota_limit !== null && d.quota_limit !== undefined }), 'Giới hạn chỉ tiêu ngành này'),
+          el('label', {}, 'Số hồ sơ tối đa', el('input', { name: 'quotaLimit', type: 'number', min: '0', max: '100000', value: d.quota_limit ?? '', placeholder: 'vd: 120' }),
+            el('button', { type: 'button', class: 'btn btn--sm btn--ghost', 'data-action': 'quota-fill' }, 'Lấy theo tổng chỉ tiêu các hệ')),
+          el('label', {}, 'Báo vàng khi còn ≤ (suất)', el('input', { name: 'quotaWarnAt', type: 'number', min: '0', max: '100000', value: d.quota_warn_at ?? '', placeholder: 'Để trống = theo cài đặt chung' }))),
+        d.quota_status && d.quota_status.status !== 'NONE' ? el('p', { class: 'small mb-0' }, quotaBadge(d.quota_status), ` Đã nhận ${d.quota_status.used}/${d.quota_status.limit} hồ sơ.`) : null),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'recommendPriority', checked: Boolean(d.recommend_priority) }), 'Ưu tiên khi gợi ý ngành cho thí sinh (ngành cần tuyển nhiều)'),
       el('label', {}, 'Mô tả ngành', el('textarea', { name: 'description', rows: '3', maxlength: '3000' }, d.description || '')),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'isActive', checked: d.is_active !== false }), 'Hiển thị trên trang Ngành học'),
       el('label', {}, 'Ghi chú nội bộ (không hiện cho thí sinh)', el('input', { name: 'internalNote', value: d.internal_note || '', maxlength: '1000' })),
-      el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary', type: 'submit' }, creating ? 'Thêm ngành' : 'Lưu'), el('button', { class: 'btn btn--ghost', type: 'button', 'data-action': 'catalog-cancel' }, 'Hủy')));
+      el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary', type: 'submit' }, creating ? 'Thêm ngành' : 'Lưu'), el('button', { class: 'btn btn--ghost', type: 'button', 'data-action': 'catalog-cancel' }, 'Hủy'),
+        !creating && canDeleteMajor ? el('button', { class: 'btn btn--danger btn--sm push-right', type: 'button', 'data-action': 'major-delete', 'data-code': d.code, 'data-name': d.name }, 'Xóa ngành') : null));
     const updatePreview = () => {
       const s = pct(form.stateSupport.value); const e = pct(form.enterpriseSupport.value);
       const sv = 100 - s - e;
-      // Số tiền tham khảo theo học phí hệ Trung cấp/Cao đẳng trong bảng.
-      const paid = programsFromForm(form).filter((p) => p.level === 'TRUNG_CAP' || p.level === 'CAO_DANG');
+      const mode = form.querySelector('input[name="supportMode"]:checked')?.value || 'BY_TUITION';
+      $$('[data-support]', form).forEach((x) => { x.hidden = x.dataset.support !== mode; });
+      const quotaOn = form.quotaOn.checked;
+      form.quotaLimit.disabled = !quotaOn; form.quotaWarnAt.disabled = !quotaOn;
+      // Bảng tính số tiền theo TỪNG hệ có nhập học phí ở bảng trên.
+      const rows = programsFromForm(form).filter((p) => p.tuitionMin || p.tuitionMax);
+      const calc = $('#support-calc', form);
+      if (calc) {
+        calc.replaceChildren(rows.length && sv >= 0 ? el('table', { class: 'mini-table' },
+          el('thead', {}, el('tr', {}, ['Hệ', 'Học phí/tháng', `Nhà nước ${s}%`, `Doanh nghiệp ${e}%`, `Sinh viên đóng ${sv}%`].map((h) => el('th', {}, h)))),
+          el('tbody', {}, rows.map((p) => {
+            const lo = p.tuitionMin ?? p.tuitionMax; const hi = p.tuitionMax ?? p.tuitionMin;
+            const rng = (k) => (lo === hi ? vnd(Math.round((lo * k) / 100)) : `${vnd(Math.round((lo * k) / 100))} – ${vnd(Math.round((hi * k) / 100))}`);
+            const lv = LEVELS.find((l) => l.code === p.level);
+            return el('tr', {}, el('td', {}, lv ? lv.shortName : p.level), el('td', {}, rng(100)), el('td', {}, rng(s)), el('td', {}, rng(e)), el('td', {}, el('strong', {}, rng(sv))));
+          }))) : el('p', { class: 'hint mb-0' }, 'Nhập học phí ở bảng theo hệ phía trên để xem số tiền hỗ trợ từng hệ.'));
+      }
+      const paid = rows.filter((p) => p.level === 'TRUNG_CAP' || p.level === 'CAO_DANG');
       const mins = paid.map((p) => p.tuitionMin ?? p.tuitionMax).filter(Boolean); const maxs = paid.map((p) => p.tuitionMax ?? p.tuitionMin).filter(Boolean);
       const lo = mins.length ? Math.min(...mins) : 0; const hi = maxs.length ? Math.max(...maxs) : lo;
       preview.textContent = sv < 0 ? 'Tổng hỗ trợ vượt 100% – kiểm tra lại' : `${sv}%${lo ? ` ≈ ${vnd(Math.round((lo * sv) / 100))}${hi !== lo ? ` – ${vnd(Math.round((hi * sv) / 100))}` : ''}/tháng` : ''}`;
     };
     form.addEventListener('input', updatePreview);
+    form.addEventListener('change', updatePreview);
     updatePreview();
     return form;
   }
@@ -116,7 +166,8 @@
     id: 'majors', title: 'Ngành học', perm: 'MAJOR_MANAGE', events: ['CATALOG_UPDATED'],
     async render(root) {
       const r = await apiClient.get('/api/admin/catalog/majors');
-      majors = r.majors; majorScope = r.scopeFaculty; allFaculties = r.faculties;
+      majors = r.majors; majorScope = r.scopeFaculty; allFaculties = r.faculties; LEVELS = r.levels || []; canDeleteMajor = Boolean(r.canDelete);
+      const LEVEL_ORDER = levelCols().map((l) => [l.code, l.abbr]);
       const fFaculty = root.dataset.majorFaculty || '';
       const fq = (root.dataset.majorQ || '').toLowerCase();
       const shown = majors.filter((m) => (!fFaculty || m.faculty === fFaculty) && (!fq || `${m.name} ${m.code}`.toLowerCase().includes(fq)));
@@ -126,20 +177,24 @@
           majorScope ? null : el('label', {}, 'Khoa', el('select', { name: 'faculty' }, el('option', { value: '' }, 'Tất cả'), allFaculties.map((f) => el('option', { value: f, selected: f === fFaculty }, f)))),
           el('label', {}, 'Tìm', el('input', { name: 'q', value: root.dataset.majorQ || '' })),
           el('button', { class: 'btn btn--sm', type: 'submit' }, 'Lọc'),
-          el('button', { class: 'btn btn--sm btn--tag', type: 'button', 'data-action': 'major-new' }, 'Thêm ngành')),
+          el('button', { class: 'btn btn--sm btn--tag', type: 'button', 'data-action': 'major-new' }, '+ Thêm ngành mới'),
+          admin.can('ADMISSION_INFO') ? el('button', { class: 'btn btn--sm', type: 'button', 'data-action': 'goto-levels' }, 'Quản lý hệ tuyển sinh') : null),
+        el('p', { class: 'small muted' }, `${shown.length}/${majors.length} ngành · `, el('span', { class: 'badge badge--warn' }, 'Còn N suất'), ' = sắp đủ chỉ tiêu, ', el('span', { class: 'badge badge--stop' }, 'Đủ chỉ tiêu'), ' = ngừng nhận hồ sơ ngành đó.'),
         el('datalist', { id: 'major-faculties' }, allFaculties.map((f) => el('option', { value: f }))),
         el('div', { id: 'catalog-editor' }),
         admin.table(['Ngành', 'Khoa', ...LEVEL_ORDER.map(([, s]) => s), 'Chỉ tiêu', 'Học phí/tháng', 'NN', 'DN', 'SV đóng', 'Hiển thị', ''], shown.map((m) => el('tr', {},
           el('td', {}, el('strong', {}, m.name), el('div', { class: 'small muted' }, m.occupation_code || m.code), m.internal_note ? el('div', { class: 'small' }, m.internal_note) : null),
           el('td', { class: 'small' }, m.faculty),
           LEVEL_ORDER.map(([k]) => el('td', { class: 'center' }, m.levels.includes(k) ? el('span', { class: 'tick' }, '✓') : el('span', { class: 'dash' }, '–'))),
-          el('td', { class: 'small' }, quotaSummary(m)),
+          el('td', { class: 'small' }, quotaSummary(m), quotaBadge(m.quota_status)),
           el('td', { class: 'small' }, m.tuition_per_month_min ? `${vnd(m.tuition_per_month_min)}${m.tuition_per_month_max && m.tuition_per_month_max !== m.tuition_per_month_min ? ` – ${vnd(m.tuition_per_month_max)}` : ''}` : '–'),
           el('td', {}, m.state_support || '–'),
           el('td', {}, m.enterprise_support || '–'),
-          el('td', {}, el('strong', {}, `${studentShare(m)}%`), m.support_needs_verify && (m.state_support || m.enterprise_support) ? el('div', { class: 'tiny muted' }, 'cần xác minh') : null),
+          el('td', {}, m.support_mode === 'CUSTOM' ? el('span', { class: 'small', title: m.support_custom || '' }, 'Cách tính khác') : el('strong', {}, `${studentShare(m)}%`),
+            m.support_needs_verify && (m.state_support || m.enterprise_support) ? el('div', { class: 'tiny muted' }, 'cần xác minh') : null),
           el('td', {}, el('span', { class: `badge ${m.is_active ? 'badge--go' : ''}` }, m.is_active ? 'Có' : 'Ẩn')),
-          el('td', {}, el('button', { class: 'btn btn--sm', 'data-action': 'major-edit', 'data-code': m.code }, 'Sửa')))), 'Chưa có ngành nào'));
+          el('td', {}, el('div', { class: 'btn-row nowrap' }, el('button', { class: 'btn btn--sm', 'data-action': 'major-edit', 'data-code': m.code }, 'Sửa'),
+            canDeleteMajor ? el('button', { class: 'btn btn--sm btn--ghost', 'data-action': 'major-delete', 'data-code': m.code, 'data-name': m.name }, 'Xóa') : null)))), 'Chưa có ngành nào'));
     },
   });
 
@@ -153,11 +208,17 @@
 
   function majorBody(f) {
     const fd = new FormData(f);
+    const quotaOn = fd.get('quotaOn') === 'on';
     const body = {
       name: fd.get('name'), description: fd.get('description') || undefined, internalNote: fd.get('internalNote') || undefined,
       programs: programsFromForm(f), stateSupport: fd.get('stateSupport'), enterpriseSupport: fd.get('enterpriseSupport'),
       supportNeedsVerify: fd.get('supportNeedsVerify') === 'on', isActive: fd.get('isActive') === 'on',
+      supportMode: fd.get('supportMode') || 'BY_TUITION', supportCustom: fd.get('supportCustom') || '',
+      quotaLimit: quotaOn ? (fd.get('quotaLimit') === '' ? '' : Number(fd.get('quotaLimit'))) : '',
+      quotaWarnAt: quotaOn && fd.get('quotaWarnAt') !== '' ? Number(fd.get('quotaWarnAt')) : '',
+      recommendPriority: fd.get('recommendPriority') === 'on',
     };
+    if (quotaOn && body.quotaLimit === '') throw new Error('Nhập số hồ sơ tối đa hoặc bỏ chọn "Giới hạn chỉ tiêu"');
     if (!majorScope) body.faculty = fd.get('faculty');
     if (fd.get('code')) body.code = fd.get('code');
     return body;
@@ -172,7 +233,48 @@
     { id: 'ONLINE_GUIDE_STEP', label: 'Hướng dẫn đăng ký' },
     { id: 'CONTACT', label: 'Liên hệ' },
     { id: 'INFO', label: 'Giải thích hệ & học phí' },
+    { id: 'LEVELS', label: 'Hệ tuyển sinh' },
   ];
+  let levelData = null;
+  const EDU = { THCS: 'Tốt nghiệp THCS (lớp 9)', THPT: 'Tốt nghiệp THPT (lớp 12)', HIGHER: 'Đã có bằng TC/CĐ/ĐH' };
+
+  function levelEditor(l = null) {
+    const d = l || { isActive: true, educationLevels: ['THCS', 'THPT', 'HIGHER'] };
+    return el('form', { class: 'form panel mb-m', 'data-action': 'level-save', 'data-code': l ? l.code : '' },
+      el('h3', {}, l ? `Sửa hệ: ${l.shortName}` : 'Thêm hệ tuyển sinh'),
+      el('div', { class: 'admin-form-grid-3' },
+        el('label', {}, 'Tên viết tắt (cột bảng)', el('input', { name: 'abbr', value: d.abbr || '', required: true, maxlength: '20', placeholder: 'vd: LT' })),
+        el('label', {}, 'Tên ngắn', el('input', { name: 'shortName', value: d.shortName || '', required: true, maxlength: '60', placeholder: 'vd: Liên thông' })),
+        el('label', {}, 'Tên đầy đủ', el('input', { name: 'name', value: d.name || '', required: true, maxlength: '150', placeholder: 'vd: Liên thông Trung cấp lên Cao đẳng' }))),
+      el('div', { class: 'form-grid' },
+        l ? el('label', {}, 'Mã hệ', el('input', { value: l.code, disabled: true }), el('span', { class: 'hint' }, 'Mã không đổi sau khi tạo'))
+          : el('label', {}, 'Mã hệ (không bắt buộc)', el('input', { name: 'code', maxlength: '30', placeholder: 'Tự sinh từ tên viết tắt', class: 'upper' }), el('span', { class: 'hint' }, 'Chữ in hoa không dấu, số, gạch dưới')),
+        el('label', {}, 'Thứ tự cột', el('input', { name: 'orderNo', type: 'number', min: '0', max: '1000', value: d.orderNo ?? '' }))),
+      el('fieldset', {}, el('legend', {}, 'Trình độ đầu vào được học hệ này (dùng cho Gợi ý ngành)'),
+        el('div', { class: 'btn-row' }, Object.entries(EDU).map(([k, v]) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'educationLevels', value: k, checked: d.educationLevels.includes(k) }), v)))),
+      el('label', {}, 'Giới thiệu hệ (trợ lý dùng để giải thích)', el('textarea', { name: 'description', rows: '3', maxlength: '2000' }, d.description || '')),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'isActive', checked: d.isActive !== false }), 'Đang tuyển (bỏ chọn để tạm ẩn khỏi trang tuyển sinh)'),
+      el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary', type: 'submit' }, l ? 'Lưu' : 'Thêm hệ'), el('button', { class: 'btn btn--ghost', type: 'button', 'data-action': 'catalog-cancel' }, 'Hủy')));
+  }
+
+  function levelsView() {
+    const { levels, usage, canManage } = levelData;
+    return [
+      el('p', { class: 'small muted' }, 'Danh sách hệ hiện thành các cột trong bảng ngành (trang tuyển sinh và trang quản trị) và trong bảng "Thông tin tuyển sinh theo hệ" của từng ngành.'),
+      canManage ? el('div', { class: 'toolbar' }, el('button', { class: 'btn btn--sm btn--tag', type: 'button', 'data-action': 'level-new' }, '+ Thêm hệ tuyển sinh')) : null,
+      el('div', { id: 'catalog-editor' }),
+      admin.table(['Thứ tự', 'Viết tắt', 'Tên ngắn / đầy đủ', 'Đầu vào', 'Số ngành tuyển', 'Trạng thái', ''], levels.map((l) => el('tr', {},
+        el('td', {}, String(l.orderNo)),
+        el('td', {}, el('strong', {}, l.abbr), el('div', { class: 'tiny muted' }, l.code)),
+        el('td', {}, el('strong', {}, l.shortName), el('div', { class: 'small muted' }, l.name), l.description ? el('div', { class: 'tiny muted' }, l.description.slice(0, 140)) : null),
+        el('td', { class: 'small' }, l.educationLevels.map((e) => EDU[e]?.split(' (')[0] || e).join(', ')),
+        el('td', {}, String(usage[l.code] || 0)),
+        el('td', {}, el('span', { class: `badge ${l.isActive ? 'badge--go' : ''}` }, l.isActive ? 'Đang tuyển' : 'Tạm ẩn')),
+        el('td', {}, canManage ? el('div', { class: 'btn-row nowrap' },
+          el('button', { class: 'btn btn--sm', 'data-action': 'level-edit', 'data-code': l.code }, 'Sửa'),
+          el('button', { class: 'btn btn--sm btn--ghost', 'data-action': 'level-delete', 'data-code': l.code, 'data-name': l.shortName }, 'Xóa')) : el('span', { class: 'tiny muted' }, 'Chỉ xem')))), 'Chưa có hệ nào'),
+    ];
+  }
   const SCHEDULE_STATUS = { ONGOING: ['Đang diễn ra', 'badge--go'], UPCOMING: ['Sắp tới', 'badge--wait'], PAST: ['Đã qua', ''], UNKNOWN: ['Không có ngày', ''] };
   let items = [];
   let meta = null;
@@ -300,6 +402,8 @@
     id: 'admission-info', title: 'Thông tin tuyển sinh', perm: 'ADMISSION_INFO', events: ['CATALOG_UPDATED'],
     async render(root) {
       meta = await hht.meta();
+      const view0 = root.dataset.infoView || 'SCHEDULE';
+      if (view0 === 'LEVELS') levelData = await apiClient.get('/api/admin/catalog/levels');
       const ir = await apiClient.get('/api/admin/catalog/admission-items');
       items = ir.items; itemMajors = ir.majors || []; itemScope = ir.scopeFaculty || null;
       const view = root.dataset.infoView || 'SCHEDULE';
@@ -308,12 +412,15 @@
           '. Mục chung của Nhà trường chỉ xem; mục bạn thêm gắn với ngành của khoa và hiện trên trang chi tiết ngành. Chỉ tiêu, thời gian học, học phí, phương thức theo hệ sửa ở tab "Ngành học".') : null,
         el('div', { class: 'subtabs', role: 'tablist' }, VIEWS.map((v) => el('button', {
           class: `btn btn--sm ${v.id === view ? 'btn--primary' : ''}`, role: 'tab', 'aria-selected': String(v.id === view), 'data-action': 'info-view', 'data-value': v.id,
-        }, `${v.label} (${v.id === 'INFO' ? items.filter((i) => i.kind === 'LEVEL_INFO' || i.kind === 'SUPPORT_INFO').length : items.filter((i) => i.kind === v.id).length})`))),
-        view === 'CONTACT' ? await contactPanel() : null,
-        view === 'INFO' ? null : el('div', { class: 'toolbar' }, el('button', { class: 'btn btn--sm btn--tag', type: 'button', 'data-action': 'item-new', 'data-kind': view },
-          view === 'SCHEDULE' ? 'Thêm đợt nhận hồ sơ' : view === 'DOC_CHECKLIST' ? 'Thêm giấy tờ' : view === 'CONTACT' ? 'Thêm liên hệ' : 'Thêm bước')),
-        el('div', { id: 'catalog-editor' }),
-        viewTable(view));
+        }, v.id === 'LEVELS' ? v.label : `${v.label} (${v.id === 'INFO' ? items.filter((i) => i.kind === 'LEVEL_INFO' || i.kind === 'SUPPORT_INFO').length : items.filter((i) => i.kind === v.id).length})`))),
+        view === 'LEVELS' ? levelsView() : [
+          view === 'CONTACT' ? await contactPanel() : null,
+          view === 'CONTACT' ? el('div', { class: 'note small mb-m' }, 'Trang Liên hệ tự trình bày theo tên nhóm: "Địa chỉ…" (thẻ cơ sở + chỉ đường), "Nơi nộp hồ sơ", "Hotline tuyển sinh" (thẻ cán bộ: Gọi/Zalo), "Hotline…", "Điện thoại bàn", "Email", "Website / MXH". Nhiều số/email trong một mục ngăn cách bằng dấu chấm phẩy (;). ',
+            el('a', { href: '/lien-he.html', target: '_blank', rel: 'noopener' }, 'Xem trang Liên hệ ↗')) : null,
+          view === 'INFO' ? null : el('div', { class: 'toolbar' }, el('button', { class: 'btn btn--sm btn--tag', type: 'button', 'data-action': 'item-new', 'data-kind': view },
+            view === 'SCHEDULE' ? 'Thêm đợt nhận hồ sơ' : view === 'DOC_CHECKLIST' ? 'Thêm giấy tờ' : view === 'CONTACT' ? 'Thêm liên hệ' : 'Thêm bước')),
+          el('div', { id: 'catalog-editor' }),
+          viewTable(view)]);
     },
   });
 
@@ -339,7 +446,8 @@
     'major-new': () => showEditor(majorEditor()),
     'major-edit': (b) => showEditor(majorEditor(majors.find((x) => x.code === b.dataset.code))),
     async 'major-save'(f) {
-      const body = majorBody(f);
+      let body;
+      try { body = majorBody(f); } catch (e) { toast(e.message, 'error'); return; }
       try {
         if (f.dataset.code) await apiClient.put(`/api/admin/catalog/majors/${encodeURIComponent(f.dataset.code)}`, body);
         else await apiClient.post('/api/admin/catalog/majors', body);
@@ -347,6 +455,26 @@
         admin.reload();
       } catch (e) { toast(e.message, 'error'); }
     },
+    'quota-fill'(b) {
+      const f = b.closest('form');
+      const total = programsFromForm(f).reduce((n, p) => n + (p.quotaCs1 || 0) + (p.quotaCs2 || 0) + (p.quotaCs3 || 0), 0);
+      if (!total) { toast('Chưa nhập chỉ tiêu ở bảng theo hệ', 'info'); return; }
+      f.quotaOn.checked = true; f.quotaLimit.value = String(total); f.dispatchEvent(new Event('input'));
+    },
+    async 'major-delete'(b) {
+      const name = b.dataset.name;
+      if (!(await confirmDialog(`Xóa ngành "${name}"? Bảng thông tin theo hệ, kinh phí riêng của ngành sẽ bị xóa; mục hồ sơ/lịch gắn ngành chuyển thành mục chung. Nếu chỉ muốn tạm ẩn, hãy bấm Sửa và bỏ chọn "Hiển thị trên trang Ngành học".`, { okText: 'Xóa ngành', danger: true }))) return;
+      const del = (force) => apiClient.del(`/api/admin/catalog/majors/${encodeURIComponent(b.dataset.code)}${force ? '?force=1' : ''}`);
+      try { await del(false); } catch (e) {
+        if (e.code !== 'MAJOR_HAS_APPOINTMENTS') { toast(e.message, 'error'); return; }
+        if (!(await confirmDialog(e.message, { okText: 'Vẫn xóa', danger: true }))) return;
+        try { await del(true); } catch (e2) { toast(e2.message, 'error'); return; }
+      }
+      toast(`Đã xóa ngành ${name}`, 'ok');
+      editorBox()?.replaceChildren();
+      admin.reload();
+    },
+    'goto-levels'() { $('#tab').dataset.infoView = 'LEVELS'; admin.show('admission-info'); },
     // Thông tin tuyển sinh
     'info-view': (b) => { $('#tab').dataset.infoView = b.dataset.value; admin.reload(); },
     'item-new': (b) => showEditor(itemEditor(b.dataset.kind)),
@@ -376,5 +504,24 @@
       toast(`Đã lưu ${changed.length} thay đổi`, 'ok');
     },
     'catalog-cancel': () => editorBox()?.replaceChildren(),
+    'level-new': () => showEditor(levelEditor()),
+    'level-edit': (b) => showEditor(levelEditor(levelData.levels.find((l) => l.code === b.dataset.code))),
+    async 'level-save'(f) {
+      const fd = new FormData(f);
+      const body = { abbr: fd.get('abbr'), shortName: fd.get('shortName'), name: fd.get('name'), description: fd.get('description') || '',
+        educationLevels: fd.getAll('educationLevels'), isActive: fd.get('isActive') === 'on', orderNo: fd.get('orderNo') === '' ? undefined : Number(fd.get('orderNo')) };
+      if (!f.dataset.code && fd.get('code')) body.code = String(fd.get('code')).toUpperCase();
+      try {
+        if (f.dataset.code) await apiClient.put(`/api/admin/catalog/levels/${f.dataset.code}`, body);
+        else await apiClient.post('/api/admin/catalog/levels', body);
+        hht.resetMeta?.();
+        toast(f.dataset.code ? 'Đã lưu hệ tuyển sinh' : 'Đã thêm hệ – có thể tích hệ này cho từng ngành ở tab Ngành học', 'ok');
+        admin.reload();
+      } catch (e) { toast(e.message, 'error'); }
+    },
+    async 'level-delete'(b) {
+      if (!(await confirmDialog(`Xóa hệ "${b.dataset.name}"? Chỉ xóa được khi không còn ngành nào tuyển hệ này.`, { okText: 'Xóa hệ', danger: true }))) return;
+      try { await apiClient.del(`/api/admin/catalog/levels/${b.dataset.code}`); hht.resetMeta?.(); toast('Đã xóa hệ', 'ok'); admin.reload(); } catch (e) { toast(e.message, 'error'); }
+    },
   });
 })();

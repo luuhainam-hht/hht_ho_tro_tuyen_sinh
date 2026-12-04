@@ -24,7 +24,7 @@ const EVENT = { CANCELLED: 'APPOINTMENT_CANCELLED', CHECKED_IN: 'APPOINTMENT_CHE
 
 const maskName = (n) => (n ? n.trim().split(/\s+/).map((w, i, a) => (i === a.length - 1 ? w : `${w[0]}.`)).join(' ') : null);
 
-function createAppointmentService({ db, configService, broadcast }) {
+function createAppointmentService({ db, configService, broadcast, quotaService = null, otpService = null }) {
   const cfg = () => ({
     timeSlots: configService.get('OFFICE_TIME_SLOTS'),
     workingDays: configService.get('OFFICE_WORKING_DAYS'),
@@ -39,6 +39,24 @@ function createAppointmentService({ db, configService, broadcast }) {
     if (!code) throw new HttpError(404, 'Mã hẹn không hợp lệ');
     return code;
   };
+  /** Giới hạn hồ sơ của ngày: giới hạn riêng ngày đó (Phòng Tuyển sinh đặt) > APPOINTMENT_DAILY_LIMIT; 0/không đặt = không giới hạn. */
+  const effectiveLimit = (override) => {
+    if (override !== undefined && override !== null) return override;
+    const d = configService.getOr('APPOINTMENT_DAILY_LIMIT', 0);
+    return d > 0 ? d : null;
+  };
+  const warnAt = () => configService.getOr('APPOINTMENT_WARN_REMAINING', 20);
+
+  /** Khóa theo ngày (advisory lock trong transaction) rồi kiểm tra còn chỗ theo giới hạn ngày. */
+  async function assertDayCapacity(c, date) {
+    await c.query('SELECT pg_advisory_xact_lock(hashtext(?))', [`hht:appt-day:${date}`]);
+    const limit = effectiveLimit((await appointmentRepository.dayLimits(c, date, date)).get(date));
+    if (limit === null) return;
+    const n = await appointmentRepository.countOnDate(c, date);
+    if (n >= limit) throw new HttpError(409, `Ngày ${date.split('-').reverse().join('/')} đã nhận đủ ${limit} hồ sơ, vui lòng chọn ngày khác`);
+  }
+  const slotDate = (slot) => (typeof slot.slot_date === 'string' ? slot.slot_date : slot.slot_date.toISOString().slice(0, 10));
+
   const minStart = (now = new Date()) => new Date(now.getTime() + configService.get('APPOINTMENT_MIN_LEAD_HOURS') * 3_600_000);
 
   async function generateSlots(now = new Date()) {
@@ -59,6 +77,7 @@ function createAppointmentService({ db, configService, broadcast }) {
     const f = from && from > today ? from : today;
     const t = to && to < last ? to : last;
     const slots = await appointmentRepository.listOpenSlots(db, { from: f, to: t, minStartUtc: minStart(now).toISOString() });
+    const [limits, counts] = await Promise.all([appointmentRepository.dayLimits(db, f, t), appointmentRepository.countByDate(db, f, t)]);
     const days = new Map();
     for (const s of slots) {
       if (!days.has(s.slot_date)) days.set(s.slot_date, { date: s.slot_date, remaining: 0, slots: [] });
@@ -66,7 +85,23 @@ function createAppointmentService({ db, configService, broadcast }) {
       d.slots.push(s);
       d.remaining += s.remaining;
     }
-    return { from: f, to: t, days: [...days.values()] };
+    // Giới hạn hồ sơ theo ngày: số chỗ còn = min(tổng chỗ trống các khung, giới hạn ngày − đã nhận). Hết thì khóa mọi khung.
+    const warn = warnAt();
+    for (const d of days.values()) {
+      const limit = effectiveLimit(limits.get(d.date));
+      const booked = counts.get(d.date) || 0;
+      d.dailyLimit = limit;
+      d.booked = booked;
+      if (limit !== null) {
+        const left = Math.max(0, limit - booked);
+        d.remaining = Math.min(d.remaining, left);
+        if (left === 0) d.slots.forEach((s) => { s.remaining = 0; });
+        else d.slots.forEach((s) => { s.remaining = Math.min(s.remaining, left); });
+      }
+      d.full = d.remaining <= 0;
+      d.warn = !d.full && d.remaining <= warn;
+    }
+    return { from: f, to: t, warnAt: warn, days: [...days.values()] };
   }
 
   async function evaluateChecklist({ audience, majorCode = null, confirmedDocCodes = [] }) {
@@ -77,7 +112,18 @@ function createAppointmentService({ db, configService, broadcast }) {
 
   async function book(input, now = new Date()) {
     assertEnabled();
-    const { audience, majorCode = null, slotId, confirmedDocCodes = [], contactName = null, contactPhone = null, contactEmail = null, consent = false, visitorHash } = input;
+    const {
+      audience, majorCode = null, slotId, confirmedDocCodes = [], contactName = null, contactPhone = null, contactEmail = null, contactAddress = null,
+      consent = false, visitorHash, otpToken = null,
+    } = input;
+    // Liên hệ bắt buộc: họ tên, SĐT (xác thực OTP), email; địa chỉ thường trú không bắt buộc.
+    if (configService.getOr('APPOINTMENT_REQUIRE_CONTACT', true)) {
+      const miss = [!contactName && 'họ tên', !contactPhone && 'số điện thoại', !contactEmail && 'email'].filter(Boolean);
+      if (miss.length) throw new HttpError(400, `Vui lòng nhập ${miss.join(', ')}`);
+      if (consent !== true) throw new HttpError(400, 'Bạn cần đồng ý cho nhà trường dùng thông tin liên hệ để nhắc lịch');
+    }
+    const needOtp = Boolean(otpService?.required() && contactPhone);
+    if (needOtp && !otpToken) throw new HttpError(400, 'Vui lòng xác thực số điện thoại bằng mã OTP', 'OTP_REQUIRED');
     const check = await evaluateChecklist({ audience, majorCode, confirmedDocCodes });
     if (configService.get('APPOINTMENT_REQUIRE_COMPLETE') && !check.complete) {
       throw Object.assign(new HttpError(409, 'Bạn cần chuẩn bị đủ giấy tờ bắt buộc trước khi đặt lịch'), { details: check.missingMandatory });
@@ -92,6 +138,13 @@ function createAppointmentService({ db, configService, broadcast }) {
     const appt = await db.withTransaction(async (c) => {
       const slot = await appointmentRepository.findSlotForUpdate(c, slotId);
       assertSlotBookable(slot, now);
+      await assertDayCapacity(c, slotDate(slot));
+      if (quotaService) await quotaService.assertCanBook(c, majorCode);
+      let phoneVerified = false;
+      if (needOtp) {
+        phoneVerified = await otpService.consume(c, contactPhone, otpToken);
+        if (!phoneVerified) throw new HttpError(400, 'Mã xác thực số điện thoại không hợp lệ hoặc đã hết hạn, vui lòng xác thực lại', 'OTP_INVALID');
+      }
       await appointmentRepository.adjustBooked(c, slotId, 1);
       let row = null;
       for (let attempt = 0; attempt < CODE_MAX_ATTEMPTS && !row; attempt += 1) {
@@ -100,7 +153,7 @@ function createAppointmentService({ db, configService, broadcast }) {
         try {
           row = await appointmentRepository.insert(c, {
             id: uuid(), code: appointmentCode.generate(), slotId, audience, majorCode, checklistSnapshot: check.snapshot,
-            contactName, contactPhone, contactEmail, consent: Boolean(consent && (contactPhone || contactEmail)), visitorHash,
+            contactName, contactPhone, contactEmail, contactAddress, phoneVerified, consent: Boolean(consent && (contactPhone || contactEmail)), visitorHash,
           });
         } catch (err) {
           await c.query('ROLLBACK TO SAVEPOINT appt_code');
@@ -141,7 +194,7 @@ function createAppointmentService({ db, configService, broadcast }) {
         kind: h.from_status === 'BOOKED' && h.to_status === 'BOOKED' ? 'RESCHEDULED' : h.to_status,
       })),
     };
-    if (includeContact) Object.assign(out, { contactName: a.contact_name, contactPhone: a.contact_phone, contactEmail: a.contact_email });
+    if (includeContact) Object.assign(out, { contactName: a.contact_name, contactPhone: a.contact_phone, contactEmail: a.contact_email, contactAddress: a.contact_address, phoneVerified: a.phone_verified });
     return out;
   }
 
@@ -204,7 +257,9 @@ function createAppointmentService({ db, configService, broadcast }) {
       if (a.reschedule_count >= configService.get('APPOINTMENT_MAX_RESCHEDULE')) throw new HttpError(409, 'Bạn đã hết số lần đổi lịch');
       // Khóa 2 slot theo id tăng dần: hai người đổi chéo nhau cùng lúc không bị deadlock.
       const slots = await appointmentRepository.lockSlotsOrdered(c, [Number(a.slot_id), Number(newSlotId)]);
-      assertSlotBookable(slots.get(Number(newSlotId)), now);
+      const target = slots.get(Number(newSlotId));
+      assertSlotBookable(target, now);
+      if (slotDate(target) !== slotDate(slots.get(Number(a.slot_id)))) await assertDayCapacity(c, slotDate(target));
       await appointmentRepository.adjustBooked(c, a.slot_id, -1);
       await appointmentRepository.adjustBooked(c, newSlotId, 1);
       const updated = await appointmentRepository.update(c, a.id, { slot_id: newSlotId, reschedule_count: a.reschedule_count + 1 });
@@ -243,8 +298,10 @@ function createAppointmentService({ db, configService, broadcast }) {
 
   // ----- Quản trị -----
   async function adminDay(date) {
+    const override = (await appointmentRepository.dayLimits(db, date, date)).get(date);
     return {
       date,
+      dailyLimit: effectiveLimit(override), dayOverride: override ?? null, booked: await appointmentRepository.countOnDate(db, date), warnAt: warnAt(),
       slots: await appointmentRepository.listSlotsForAdmin(db, { from: date, to: date }),
       appointments: await appointmentRepository.listByDate(db, date),
     };
@@ -254,7 +311,46 @@ function createAppointmentService({ db, configService, broadcast }) {
     const today = vnToday();
     const f = from || today;
     const t = to || addDays(f, configService.get('APPOINTMENT_DAYS_AHEAD'));
-    return { from: f, to: t, slots: await appointmentRepository.listSlotsForAdmin(db, { from: f, to: t }), holidays: await appointmentRepository.listHolidays(db, f, t) };
+    const [slots, holidays, limits, counts] = await Promise.all([
+      appointmentRepository.listSlotsForAdmin(db, { from: f, to: t }), appointmentRepository.listHolidays(db, f, t),
+      appointmentRepository.dayLimits(db, f, t), appointmentRepository.countByDate(db, f, t),
+    ]);
+    const days = [...new Set(slots.map((s) => s.slot_date))].map((d) => {
+      const cap = slots.filter((s) => s.slot_date === d && !s.is_closed).reduce((n, s) => n + s.capacity, 0);
+      const limit = effectiveLimit(limits.get(d));
+      const booked = counts.get(d) || 0;
+      const max = limit === null ? cap : Math.min(cap, limit);
+      const remaining = Math.max(0, max - booked);
+      return { date: d, capacity: cap, dailyLimit: limit, dayOverride: limits.has(d) ? limits.get(d) : null, booked, max, remaining, warn: remaining > 0 && remaining <= warnAt(), full: remaining <= 0 };
+    });
+    return { from: f, to: t, slots, holidays, days, defaultDailyLimit: effectiveLimit(undefined), warnAt: warnAt() };
+  }
+
+  /** Đặt giới hạn hồ sơ riêng một ngày (max = null: bỏ, dùng giới hạn chung). */
+  async function setDayLimit({ day, max, actor, ip }) {
+    await db.withTransaction(async (c) => {
+      const before = (await appointmentRepository.dayLimits(c, day, day)).get(day) ?? null;
+      if (max === null || max === undefined) await appointmentRepository.deleteDayLimit(c, day);
+      else await appointmentRepository.upsertDayLimit(c, day, max, actor.id);
+      await auditRepository.insert(c, { actorId: actor.id, action: max === null || max === undefined ? 'DAY_LIMIT_REMOVE' : 'DAY_LIMIT_SET', targetType: 'APPOINTMENT', targetId: `day:${day}`, payload: { from: before, to: max ?? null }, ip });
+    });
+    broadcast('APPOINTMENT_DAY_LIMIT', { day });
+    return { day, max: max ?? null, booked: await appointmentRepository.countOnDate(db, day) };
+  }
+
+  /** Danh sách lịch hẹn cho cán bộ (lọc theo khoảng ngày hẹn, trạng thái, ngành, từ khóa). */
+  async function adminList(filter, page = {}) {
+    const f = { ...filter, from: filter.from || addDays(vnToday(), -30), to: filter.to || addDays(vnToday(), configService.get('APPOINTMENT_DAYS_AHEAD')) };
+    return { ...f, ...(await appointmentRepository.listForAdmin(db, f, page)) };
+  }
+
+  /** Dữ liệu xuất Excel/CSV: lịch hẹn + lịch sử thay đổi. */
+  async function exportData(filter, { actor, ip, format }) {
+    const f = { ...filter, from: filter.from || addDays(vnToday(), -365), to: filter.to || addDays(vnToday(), 365) };
+    const { items } = await appointmentRepository.listForAdmin(db, f, { limit: 50000, offset: 0 });
+    const history = await appointmentRepository.historyForAdmin(db, f);
+    await auditRepository.insert(db, { actorId: actor.id, action: 'APPOINTMENT_EXPORT', targetType: 'APPOINTMENT', targetId: null, payload: { ...f, format, rows: items.length }, ip });
+    return { filter: f, items, history };
   }
 
   async function updateSlot(id, { capacity, isClosed, actor, ip }) {
@@ -281,7 +377,7 @@ function createAppointmentService({ db, configService, broadcast }) {
 
   return {
     generateSlots, availableSlots, evaluateChecklist, book, view, recover, cancel, reschedule, checkIn, complete, markNoShows, ics,
-    adminDay, adminCalendar, updateSlot, setHoliday, parseCode,
+    adminDay, adminCalendar, updateSlot, setHoliday, parseCode, setDayLimit, adminList, exportData, effectiveLimit,
   };
 }
 

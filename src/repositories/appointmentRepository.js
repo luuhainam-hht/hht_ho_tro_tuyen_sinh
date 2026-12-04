@@ -51,10 +51,11 @@ async function listSlotsForAdmin(c, { from, to }) {
 
 async function insert(c, a) {
   const { rows } = await c.query(
-    `INSERT INTO appointments (id, code, slot_id, audience, major_code, checklist_snapshot, contact_name, contact_phone, contact_email, consent, visitor_hash)
-     VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?) RETURNING *`,
+    `INSERT INTO appointments (id, code, slot_id, audience, major_code, checklist_snapshot, contact_name, contact_phone, contact_email, consent, visitor_hash,
+                               contact_address, phone_verified)
+     VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [a.id, a.code, a.slotId, a.audience, a.majorCode ?? null, JSON.stringify(a.checklistSnapshot), a.contactName ?? null,
-      a.contactPhone ?? null, a.contactEmail ?? null, a.consent, a.visitorHash ?? null],
+      a.contactPhone ?? null, a.contactEmail ?? null, a.consent, a.visitorHash ?? null, a.contactAddress ?? null, Boolean(a.phoneVerified)],
   );
   return rows[0];
 }
@@ -64,7 +65,7 @@ const findByCodeForUpdate = async (c, code) => (await c.query('SELECT * FROM app
 async function findViewByCode(c, code) {
   const { rows } = await c.query(
     `SELECT a.id, a.code, a.status, a.audience, a.major_code, m.name AS major_name, a.checklist_snapshot, a.reschedule_count,
-            a.contact_name, a.contact_phone, a.contact_email, a.checked_in_at, a.completed_at, a.cancelled_at, a.created_at,
+            a.contact_name, a.contact_phone, a.contact_email, a.contact_address, a.phone_verified, a.checked_in_at, a.completed_at, a.cancelled_at, a.created_at,
             s.id AS slot_id, s.slot_date::text AS slot_date, to_char(s.start_time, 'HH24:MI') AS start_time, to_char(s.end_time, 'HH24:MI') AS end_time
        FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id LEFT JOIN majors m ON m.code = a.major_code
       WHERE a.code = ?`,
@@ -88,6 +89,7 @@ async function countActive(c, { visitorHash, phone }) {
 async function listByDate(c, date) {
   const { rows } = await c.query(
     `SELECT a.id, a.code, a.status, a.audience, a.major_code, m.name AS major_name, a.contact_name, a.contact_phone, a.contact_email,
+            a.contact_address, a.phone_verified, a.created_at,
             a.checklist_snapshot, a.checked_in_at, a.completed_at, to_char(s.start_time, 'HH24:MI') AS start_time, to_char(s.end_time, 'HH24:MI') AS end_time
        FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id LEFT JOIN majors m ON m.code = a.major_code
       WHERE s.slot_date = ?::date ORDER BY s.start_time, a.created_at`,
@@ -137,7 +139,75 @@ const countBookedOnDate = async (c, day) => (await c.query(
   "SELECT COUNT(*)::int AS n FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id WHERE s.slot_date = ?::date AND a.status = 'BOOKED'", [day],
 )).rows[0].n;
 
+// ---------- Giới hạn hồ sơ theo ngày ----------
+const ACTIVE = ['BOOKED', 'CHECKED_IN', 'COMPLETED'];
+/** Số hồ sơ (lịch hẹn còn hiệu lực hoặc đã nộp) của một ngày. */
+const countOnDate = async (c, day) => (await c.query(
+  'SELECT COUNT(*)::int AS n FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id WHERE s.slot_date = ?::date AND a.status = ANY(?::text[])', [day, ACTIVE],
+)).rows[0].n;
+/** Map ngày -> số hồ sơ, cho khoảng ngày. */
+async function countByDate(c, from, to) {
+  const { rows } = await c.query(
+    `SELECT s.slot_date::text AS day, COUNT(a.id)::int AS n FROM appointment_slots s
+       LEFT JOIN appointments a ON a.slot_id = s.id AND a.status = ANY(?::text[])
+      WHERE s.slot_date BETWEEN ?::date AND ?::date GROUP BY s.slot_date`, [ACTIVE, from, to],
+  );
+  return new Map(rows.map((r) => [r.day, r.n]));
+}
+async function dayLimits(c, from, to) {
+  const { rows } = await c.query('SELECT day::text AS day, max_bookings FROM appointment_day_limits WHERE day BETWEEN ?::date AND ?::date', [from, to]);
+  return new Map(rows.map((r) => [r.day, r.max_bookings]));
+}
+const upsertDayLimit = (c, day, max, actorId) => c.query(
+  `INSERT INTO appointment_day_limits (day, max_bookings, updated_by) VALUES (?, ?, ?)
+   ON CONFLICT (day) DO UPDATE SET max_bookings = EXCLUDED.max_bookings, updated_by = EXCLUDED.updated_by, updated_at = now()`, [day, max, actorId],
+);
+const deleteDayLimit = (c, day) => c.query('DELETE FROM appointment_day_limits WHERE day = ?', [day]);
+
+// ---------- Danh sách / xuất file cho cán bộ ----------
+const LIST_COLUMNS = `a.id, a.code, a.status, a.audience, a.major_code, m.name AS major_name, a.contact_name, a.contact_phone, a.contact_email,
+  a.contact_address, a.phone_verified, a.reschedule_count, a.checklist_snapshot, a.created_at, a.checked_in_at, a.completed_at, a.cancelled_at,
+  s.slot_date::text AS slot_date, to_char(s.start_time, 'HH24:MI') AS start_time, to_char(s.end_time, 'HH24:MI') AS end_time`;
+
+function listWhere({ from, to, status, q, majorCode }) {
+  const where = ['s.slot_date BETWEEN ?::date AND ?::date'];
+  const params = [from, to];
+  if (status) { where.push('a.status = ?'); params.push(status); }
+  if (majorCode) { where.push('a.major_code = ?'); params.push(majorCode); }
+  if (q) {
+    where.push('(a.code ILIKE ? OR a.contact_name ILIKE ? OR a.contact_phone LIKE ? OR a.contact_email ILIKE ?)');
+    const like = `%${q.replace(/[%_\\]/g, (ch) => `\\${ch}`)}%`;
+    params.push(like, like, `%${q.replace(/\D/g, '') || q}%`, like);
+  }
+  return { sql: where.join(' AND '), params };
+}
+
+async function listForAdmin(c, filter, { limit = 50, offset = 0 } = {}) {
+  const { sql, params } = listWhere(filter);
+  const base = `FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id LEFT JOIN majors m ON m.code = a.major_code WHERE ${sql}`;
+  const [{ rows }, { rows: cnt }] = await Promise.all([
+    c.query(`SELECT ${LIST_COLUMNS} ${base} ORDER BY s.slot_date DESC, s.start_time DESC, a.created_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]),
+    c.query(`SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE a.status = 'COMPLETED')::int AS completed,
+                    COUNT(*) FILTER (WHERE a.status = 'BOOKED')::int AS booked, COUNT(*) FILTER (WHERE a.status = 'CHECKED_IN')::int AS checked_in,
+                    COUNT(*) FILTER (WHERE a.status = 'CANCELLED')::int AS cancelled, COUNT(*) FILTER (WHERE a.status = 'NO_SHOW')::int AS no_show ${base}`, params),
+  ]);
+  return { items: rows, total: cnt[0].n, counts: cnt[0] };
+}
+
+/** Lịch sử thay đổi của các lịch hẹn trong bộ lọc (xuất file). */
+async function historyForAdmin(c, filter) {
+  const { sql, params } = listWhere(filter);
+  const { rows } = await c.query(
+    `SELECT a.code, h.from_status, h.to_status, h.note, h.created_at, st.full_name AS actor_name
+       FROM appointment_history h JOIN appointments a ON a.id = h.appointment_id JOIN appointment_slots s ON s.id = a.slot_id
+       LEFT JOIN majors m ON m.code = a.major_code LEFT JOIN staff st ON st.id = h.actor_id
+      WHERE ${sql} ORDER BY h.created_at, h.id LIMIT 50000`, params,
+  );
+  return rows;
+}
+
 module.exports = {
+  countOnDate, countByDate, dayLimits, upsertDayLimit, deleteDayLimit, listForAdmin, historyForAdmin, ACTIVE,
   findSlotForUpdate, lockSlotsOrdered, adjustBooked, updateSlot, insertSlot, listOpenSlots, listSlotsForAdmin, insert,
   findByCodeForUpdate, findViewByCode, update, countActive, listByDate, listOverdueBookedIds, insertHistory, listHistory, findByPhoneAndDate,
   listHolidays, upsertHoliday, deleteHoliday, countBookedOnDate,

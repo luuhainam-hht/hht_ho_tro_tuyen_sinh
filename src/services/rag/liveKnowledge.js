@@ -11,13 +11,19 @@
  */
 const { normalizeVi, coverage } = require('../../utils/textNormalize');
 const { vnToday } = require('../../utils/time');
-const { LEVELS, AUDIENCES, COPY_TYPES } = require('../../constants/catalog');
+const { LEVELS, LEVEL_LIST, AUDIENCES, COPY_TYPES } = require('../../constants/catalog');
 const majorProgramRepository = require('../../repositories/majorProgramRepository');
 
 const LIVE_TITLE = 'Dữ liệu tuyển sinh cập nhật trên hệ thống';
 const HEAD_BONUS = 1;
-const LEVEL_ORDER = ['SO_CAP', 'HE_9_PLUS', 'TRUNG_CAP', 'CAO_DANG'];
-const LEVEL_SHORT = { SO_CAP: 'Sơ cấp (SC)', HE_9_PLUS: 'Hệ 9+', TRUNG_CAP: 'Trung cấp (TC)', CAO_DANG: 'Cao đẳng (CĐ)' };
+// Hệ tuyển sinh do Phòng Tuyển sinh quản lý (thêm/sửa/xóa) -> đọc danh mục mỗi lần dựng tri thức.
+const levelCodes = () => LEVEL_LIST.map((l) => l.code);
+const levelLabel = (code) => {
+  const l = LEVEL_LIST.find((x) => x.code === code);
+  if (!l) return code;
+  return l.abbr && l.abbr !== l.shortName ? `${l.shortName} (${l.abbr})` : l.shortName;
+};
+const FEE_KIND_VI = { TUITION: 'Học phí', FEE: 'Khoản thu', COLLECT: 'Thu hộ – chi hộ', SCHOLARSHIP: 'Học bổng đầu vào', DISCOUNT: 'Miễn giảm' };
 
 const fmtDate = (d) => (d ? String(d instanceof Date ? d.toISOString() : d).slice(0, 10).split('-').reverse().join('/') : '');
 const money = (n) => `${Number(n).toLocaleString('vi-VN')} đồng`;
@@ -36,6 +42,15 @@ function fmtIso(d) { return String(d instanceof Date ? d.toISOString() : d).slic
 /** Câu mô tả học phí + hỗ trợ + phần sinh viên đóng của một ngành (dùng cho đoạn ngành và đoạn học phí). */
 function tuitionSentence(m) {
   const parts = [];
+  // "Cách tính khác": Phòng Tuyển sinh ghi cách hỗ trợ bằng lời (không tính theo % học phí).
+  if (m.support_mode === 'CUSTOM') {
+    if (m.tuition_per_month_min) {
+      const max = m.tuition_per_month_max && m.tuition_per_month_max !== m.tuition_per_month_min ? ` đến ${money(m.tuition_per_month_max)}` : '';
+      parts.push(`học phí từ ${money(m.tuition_per_month_min)}${max}/tháng`);
+    }
+    parts.push(m.support_custom ? `hỗ trợ học phí: ${m.support_custom}` : 'cách hỗ trợ học phí: hỏi Trung tâm Tuyển sinh');
+    return parts.join('; ');
+  }
   const state = m.state_support ? pct(m.state_support) : 0;
   const ent = m.enterprise_support ? pct(m.enterprise_support) : 0;
   if (m.tuition_per_month_min) {
@@ -90,7 +105,7 @@ function programLines(programs) {
       p.methods ? `xét tuyển: ${p.methods}` : null,
       p.note ? `ghi chú: ${p.note}` : null,
     ].filter(Boolean);
-    const name = majorProgramRepository.LEVEL_SHORT[p.level];
+    const name = majorProgramRepository.LEVEL_SHORT[p.level] || p.level;
     return parts.length ? `${name.startsWith('Hệ') ? name : `Hệ ${name}`}: ${parts.join('; ')}.` : null;
   });
 }
@@ -103,19 +118,23 @@ function createLiveKnowledge({ db, configService, logger = console }) {
     const today = vnToday();
     const [{ rows: majors }, { rows: items }, programsByMajor] = await Promise.all([
       db.query(`SELECT code, name, faculty, levels, duration, tuition_per_month_min, tuition_per_month_max, state_support, enterprise_support,
-                       support_needs_verify, quota_9plus_cs1, quota_9plus_cs2, description
+                       support_needs_verify, quota_9plus_cs1, quota_9plus_cs2, description, support_mode, support_custom
                   FROM majors WHERE is_active AND admission_year = ? ORDER BY faculty, name`, [year]),
       db.query(`SELECT kind, audience, code, title, detail, is_mandatory, copy_type, quantity, date_from, date_to, order_no
                   FROM admission_items WHERE is_active AND admission_year = ? ORDER BY kind, audience, order_no, id`, [year]),
       majorProgramRepository.mapByMajors(db),
     ]);
+    const { rows: fees } = await db.query(
+      `SELECT major_code, level, kind, title, amount, amount_text, condition, in_tuition, note
+         FROM enrollment_fee_items WHERE is_active AND admission_year = ? ORDER BY major_code NULLS FIRST, order_no, id`, [year],
+    ).catch(() => ({ rows: [] }));
     const yearLabel = `${year}–${year + 1}`;
     const out = [];
     const add = (heading, content, url) => out.push({ heading, content, url });
 
     // 1) Từng ngành
     for (const m of majors) {
-      const levels = LEVEL_ORDER.filter((l) => m.levels.includes(l)).map((l) => LEVEL_SHORT[l]);
+      const levels = levelCodes().filter((l) => m.levels.includes(l)).map(levelLabel);
       const lines = [
         `Ngành ${m.name} (mã ${m.code}) thuộc Khoa ${m.faculty}, tuyển sinh năm học ${yearLabel}.`,
         levels.length ? `Hệ tuyển sinh: ${levels.join(', ')}.` : 'Năm nay chưa công bố hệ tuyển sinh cho ngành này.',
@@ -138,19 +157,21 @@ function createLiveKnowledge({ db, configService, logger = console }) {
     const faculties = [...new Set(majors.map((m) => m.faculty))];
     for (const f of faculties) {
       const list = majors.filter((m) => m.faculty === f && m.levels.length)
-        .map((m) => `- ${m.name}: ${LEVEL_ORDER.filter((l) => m.levels.includes(l)).map((l) => LEVEL_SHORT[l]).join(', ')}`);
+        .map((m) => `- ${m.name}: ${levelCodes().filter((l) => m.levels.includes(l)).map(levelLabel).join(', ')}`);
       const page = facultyPage(f);
       if (list.length) add(`Ngành học › Khoa ${f}`, `Khoa ${f} tuyển sinh năm học ${yearLabel} các ngành:\n${list.join('\n')}${page ? `\nTrang giới thiệu Khoa ${f}: ${page}` : ''}`, `/nganh.html?faculty=${encodeURIComponent(f)}`);
     }
 
     // 3) Ngành theo hệ + giải thích hệ
     const levelInfo = Object.fromEntries(items.filter((i) => i.kind === 'LEVEL_INFO').map((i) => [i.code, i]));
-    for (const l of LEVEL_ORDER) {
+    for (const l of levelCodes()) {
       const names = majors.filter((m) => m.levels.includes(l)).map((m) => m.name);
       const info = levelInfo[l];
       // Giải thích hệ và danh sách ngành tách hai đoạn: đoạn danh sách dài không lấn át câu hỏi về một ngành cụ thể.
-      if (info) add(`Hệ đào tạo › ${LEVEL_SHORT[l]} là gì`, `${info.title}: ${info.detail}`, `/nganh.html?level=${l}`);
-      if (names.length) add(`Hệ đào tạo › Danh sách ngành tuyển ${LEVEL_SHORT[l]}`, `Các ngành tuyển ${LEVEL_SHORT[l]} (${LEVELS[l]}) năm học ${yearLabel} (${names.length} ngành): ${names.join(', ')}.`, `/nganh.html?level=${l}`);
+      const desc = LEVEL_LIST.find((x) => x.code === l)?.description;
+      if (info) add(`Hệ đào tạo › ${levelLabel(l)} là gì`, `${info.title}: ${info.detail}`, `/nganh.html?level=${l}`);
+      else if (desc) add(`Hệ đào tạo › ${levelLabel(l)} là gì`, `${LEVELS[l]}: ${desc}`, `/nganh.html?level=${l}`);
+      if (names.length) add(`Hệ đào tạo › Danh sách ngành tuyển ${levelLabel(l)}`, `Các ngành tuyển ${levelLabel(l)} (${LEVELS[l]}) năm học ${yearLabel} (${names.length} ngành): ${names.join(', ')}.`, `/nganh.html?level=${l}`);
     }
 
     // 4) Học phí & hỗ trợ học phí
@@ -160,6 +181,20 @@ function createLiveKnowledge({ db, configService, logger = console }) {
     if (stateList.length) add('Học phí › Ngành được Nhà nước hỗ trợ học phí', `Các ngành có mức Nhà nước hỗ trợ học phí trong bảng ngành:\n${stateList.join('\n')}`, '/nganh.html?support=STATE');
     const entList = majors.filter((m) => m.enterprise_support).map((m) => `- ${m.name}: doanh nghiệp hỗ trợ ${m.enterprise_support}`);
     if (entList.length) add('Học phí › Ngành được doanh nghiệp hỗ trợ học phí', `Các ngành có doanh nghiệp hỗ trợ học phí:\n${entList.join('\n')}`, '/nganh.html?support=ENTERPRISE');
+
+    // 4b) Kinh phí nhập học (khoản thu, thu hộ chi hộ, học bổng đầu vào, miễn giảm)
+    const feeLine = (f) => {
+      const amount = f.amount ? money(f.amount) : (f.amount_text || '');
+      return `- ${FEE_KIND_VI[f.kind] || f.kind}: ${f.title}${amount ? ` ${['SCHOLARSHIP', 'DISCOUNT'].includes(f.kind) ? 'giảm ' : ''}${amount}` : ''}`
+        + `${f.in_tuition ? ' (đã gồm trong học phí)' : ''}${f.level ? ` – áp dụng ${levelLabel(f.level)}` : ''}${f.condition ? ` – điều kiện: ${f.condition}` : ''}${f.note ? ` (${f.note})` : ''}`;
+    };
+    const commonFees = fees.filter((f) => !f.major_code);
+    if (commonFees.length) add('Học phí › Kinh phí nhập học chung', `Kinh phí nhập học áp dụng chung mọi ngành năm học ${yearLabel}:\n${commonFees.map(feeLine).join('\n')}`, '/ho-so.html');
+    for (const code of [...new Set(fees.filter((f) => f.major_code).map((f) => f.major_code))]) {
+      const m = majors.find((x) => x.code === code);
+      if (!m) continue;
+      add(`Học phí › Kinh phí nhập học ngành ${m.name}`, `Kinh phí nhập học ngành ${m.name} năm học ${yearLabel}:\n${fees.filter((f) => f.major_code === code).map(feeLine).join('\n')}`, `/nganh-chi-tiet.html?code=${encodeURIComponent(code)}`);
+    }
 
     // 5) Lịch / đợt nhận hồ sơ (trạng thái tính theo HÔM NAY)
     const sched = items.filter((i) => i.kind === 'SCHEDULE');
@@ -218,7 +253,7 @@ function createLiveKnowledge({ db, configService, logger = console }) {
 
   async function all(kbVersion) {
     // Tham số liên hệ không nằm trong kb_version -> đưa vào khóa để sửa hotline/email là có hiệu lực ngay.
-    const contactKey = ['HOTLINE', 'ADMISSION_EMAIL', 'SUBMISSION_ADDRESS', 'OFFICIAL_REGISTER_URL', 'SCHOOL_NAME', 'CURRENT_ADMISSION_YEAR', 'FACULTY_PAGES'].map((k) => JSON.stringify(configService.getOr(k, ''))).join('|');
+    const contactKey = LEVEL_LIST.map((l) => `${l.code}:${l.shortName}:${l.abbr}:${l.description || ''}`).join(',') + '|' + ['HOTLINE', 'ADMISSION_EMAIL', 'SUBMISSION_ADDRESS', 'OFFICIAL_REGISTER_URL', 'SCHOOL_NAME', 'CURRENT_ADMISSION_YEAR', 'FACULTY_PAGES'].map((k) => JSON.stringify(configService.getOr(k, ''))).join('|');
     const key = `${kbVersion}|${vnToday()}|${contactKey}`;
     if (cache.key !== key) {
       try {

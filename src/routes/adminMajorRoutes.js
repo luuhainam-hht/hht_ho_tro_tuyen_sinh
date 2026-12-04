@@ -14,17 +14,19 @@ const ah = require('../utils/asyncHandler');
 const { HttpError } = require('../utils/httpError');
 const { requirePermission } = require('../middleware/auth');
 const { LEVELS, COPY_TYPES } = require('../constants/catalog');
+const { hasPermission } = require('../middleware/auth');
 const { FACULTY_SCOPED_ROLES } = require('../constants/roles');
 const majorRepository = require('../repositories/majorRepository');
 const majorProgramRepository = require('../repositories/majorProgramRepository');
 const admissionItemRepository = require('../repositories/admissionItemRepository');
 const auditRepository = require('../repositories/auditRepository');
 
-const LEVEL_CODES = Object.keys(LEVELS);
+// Hệ tuyển sinh là danh mục sửa được -> đọc lại mỗi lần (không chốt lúc nạp mô-đun).
+const levelCodes = () => Object.keys(LEVELS);
 const ITEM_KINDS = ['DOC_CHECKLIST', 'SCHEDULE', 'ONLINE_GUIDE_STEP', 'CONTACT', 'LEVEL_INFO', 'SUPPORT_INFO'];
 const MAJOR_CODE = /^[A-Za-z0-9._-]{2,30}$/;
 /** Tham số liên hệ Phòng Tuyển sinh được sửa (không gồm tham số kỹ thuật như nhúng iframe, lưu dữ liệu). */
-const CONTACT_KEYS = ['HOTLINE', 'ADMISSION_EMAIL', 'SUBMISSION_ADDRESS', 'OFFICIAL_REGISTER_URL', 'FANPAGE_URL', 'FACULTY_PAGES', 'SCHOOL_NAME', 'CHAT_GREETING', 'HANDOFF_ENABLED'];
+const CONTACT_KEYS = ['HOTLINE', 'ADMISSION_EMAIL', 'OFFICE_HOURS_TEXT', 'SUBMISSION_ADDRESS', 'OFFICIAL_REGISTER_URL', 'FANPAGE_URL', 'ZALO_OA_URL', 'FACULTY_PAGES', 'SCHOOL_NAME', 'CHAT_GREETING', 'HANDOFF_ENABLED'];
 
 const scopedFaculty = (user) => (FACULTY_SCOPED_ROLES.includes(user.role) ? user.faculty : null);
 
@@ -44,8 +46,8 @@ function normalizeSupport(raw) {
 }
 
 function majorFields(body, { creating = false } = {}) {
-  const levels = body?.levels === undefined ? undefined : v.strArray(body, 'levels', { label: 'Hệ đào tạo', maxItems: 4 });
-  if (levels && !levels.every((l) => LEVEL_CODES.includes(l))) throw new HttpError(400, 'Hệ đào tạo không hợp lệ');
+  const levels = body?.levels === undefined ? undefined : v.strArray(body, 'levels', { label: 'Hệ đào tạo', maxItems: 30 });
+  if (levels && !levels.every((l) => levelCodes().includes(l))) throw new HttpError(400, 'Hệ đào tạo không hợp lệ');
   const fields = {
     name: v.str(body, 'name', { label: 'Tên ngành', max: 200, required: creating }) ?? undefined,
     faculty: v.str(body, 'faculty', { label: 'Khoa', max: 100, required: creating }) ?? undefined,
@@ -62,7 +64,15 @@ function majorFields(body, { creating = false } = {}) {
     duration: v.str(body, 'duration', { max: 100 }) ?? undefined,
     is_active: v.bool(body, 'isActive') ?? undefined,
     internal_note: v.str(body, 'internalNote', { max: 1000 }) ?? undefined,
+    // Giới hạn chỉ tiêu nhận hồ sơ (để trống = không giới hạn) và ngưỡng báo vàng riêng của ngành.
+    quota_limit: body?.quotaLimit === '' || body?.quotaLimit === null ? null : (v.int(body, 'quotaLimit', { label: 'Giới hạn chỉ tiêu', min: 0, max: 100000 }) ?? undefined),
+    quota_warn_at: body?.quotaWarnAt === '' || body?.quotaWarnAt === null ? null : (v.int(body, 'quotaWarnAt', { label: 'Báo vàng khi còn', min: 0, max: 100000 }) ?? undefined),
+    // Hỗ trợ học phí: BY_TUITION = theo % trên học phí đã nhập ở bảng theo hệ; CUSTOM = cách tính khác (ghi bằng lời).
+    support_mode: v.oneOf(body, 'supportMode', ['BY_TUITION', 'CUSTOM'], { label: 'Cách tính hỗ trợ học phí' }) ?? undefined,
+    support_custom: body?.supportCustom === '' ? null : (v.str(body, 'supportCustom', { label: 'Cách tính hỗ trợ khác', max: 1000 }) ?? undefined),
+    recommend_priority: v.bool(body, 'recommendPriority') ?? undefined,
   };
+  if (fields.support_mode === 'CUSTOM' && body?.supportCustom !== undefined && !fields.support_custom) throw new HttpError(400, 'Nhập cách tính hỗ trợ học phí khác (vd: miễn 100% học phí giai đoạn Trung cấp theo NĐ 81)');
   // Cho phép xóa trắng mức hỗ trợ (gửi chuỗi rỗng) – normalizeSupport trả null.
   if (body?.stateSupport === '') fields.state_support = null;
   if (body?.enterpriseSupport === '') fields.enterprise_support = null;
@@ -101,13 +111,14 @@ function itemFields(body, { creating = false } = {}) {
  */
 function programFields(body) {
   if (body?.programs === undefined) return undefined;
-  if (!Array.isArray(body.programs) || body.programs.length > LEVEL_CODES.length) throw new HttpError(400, 'Bảng thông tin tuyển sinh không hợp lệ');
+  const codes = levelCodes();
+  if (!Array.isArray(body.programs) || body.programs.length > codes.length) throw new HttpError(400, 'Bảng thông tin tuyển sinh không hợp lệ');
   const seen = new Set();
   return body.programs.map((p) => {
-    const level = v.oneOf(p, 'level', LEVEL_CODES, { required: true, label: 'Hệ tuyển sinh' });
+    const level = v.oneOf(p, 'level', codes, { required: true, label: 'Hệ tuyển sinh' });
     if (seen.has(level)) throw new HttpError(400, 'Mỗi hệ chỉ khai báo một lần');
     seen.add(level);
-    const name = majorProgramRepository.LEVEL_SHORT[level];
+    const name = majorProgramRepository.LEVEL_SHORT[level] || level;
     const q = (k, n) => v.int(p, k, { label: `Chỉ tiêu ${name} – Cơ sở ${n}`, min: 0, max: 100000 });
     const out = {
       level,
@@ -137,7 +148,30 @@ async function savePrograms(c, code, programs) {
 
 const definedOnly = (o) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined));
 
-module.exports = function adminMajorRoutes({ db, configService, broadcast = () => {} }) {
+/** So sánh trước/sau để nhật ký ghi rõ trường nào đổi từ gì sang gì. */
+function diff(before, after, keys) {
+  const out = {};
+  for (const k of keys) {
+    const a = before?.[k] ?? null;
+    const b = after?.[k] ?? null;
+    if (JSON.stringify(a) !== JSON.stringify(b)) out[k] = { from: a, to: b };
+  }
+  return out;
+}
+const PROGRAM_KEYS = ['quota_cs1', 'quota_cs2', 'quota_cs3', 'duration', 'tuition_min', 'tuition_max', 'tuition_note', 'methods', 'note'];
+function programDiff(before = [], after = []) {
+  const b = Object.fromEntries(before.map((p) => [p.level, p]));
+  const a = Object.fromEntries(after.map((p) => [p.level, p]));
+  const out = {};
+  for (const lv of new Set([...Object.keys(b), ...Object.keys(a)])) {
+    if (!b[lv]) out[lv] = 'Thêm hệ';
+    else if (!a[lv]) out[lv] = 'Bỏ hệ';
+    else { const d = diff(b[lv], a[lv], PROGRAM_KEYS); if (Object.keys(d).length) out[lv] = d; }
+  }
+  return out;
+}
+
+module.exports = function adminMajorRoutes({ db, configService, levelService, feeService, quotaService, broadcast = () => {} }) {
   const r = express.Router();
   const year = () => configService.get('CURRENT_ADMISSION_YEAR');
 
@@ -150,9 +184,12 @@ module.exports = function adminMajorRoutes({ db, configService, broadcast = () =
     const all = await majorRepository.listAll(db);
     const shown = fac ? all.filter((m) => m.faculty === fac) : all;
     const programs = await majorProgramRepository.mapByMajors(db, shown.map((m) => m.code));
+    const quota = quotaService ? await quotaService.statusMap(shown.map((m) => m.code)) : new Map();
     res.json({
-      majors: shown.map((m) => ({ ...m, programs: programs.get(m.code) || [] })),
+      majors: shown.map((m) => ({ ...m, programs: programs.get(m.code) || [], quota_status: quota.get(m.code) || null })),
       scopeFaculty: fac, faculties: [...new Set(all.map((m) => m.faculty))].sort(),
+      levels: levelService ? await levelService.listAll() : [],
+      canDelete: hasPermission(req.user, 'MAJOR_DELETE'),
     });
   }));
 
@@ -186,19 +223,73 @@ module.exports = function adminMajorRoutes({ db, configService, broadcast = () =
       const cur = await majorRepository.findByCodeForUpdate(c, code);
       if (!cur) throw new HttpError(404, 'Không tìm thấy ngành');
       if (fac && cur.faculty !== fac) throw new HttpError(403, `Bạn chỉ được sửa ngành của khoa ${fac}`);
+      const programsBefore = await majorProgramRepository.listByMajor(c, code);
       const merged = { state: fields.state_support !== undefined ? fields.state_support : cur.state_support, ent: fields.enterprise_support !== undefined ? fields.enterprise_support : cur.enterprise_support };
       const pct = (s) => { const m = /^(\d{1,3})%$/.exec(s || ''); return m ? Number(m[1]) : 0; };
       if (pct(merged.state) + pct(merged.ent) > 100) throw new HttpError(400, 'Tổng mức hỗ trợ Nhà nước + Doanh nghiệp vượt quá 100%');
       // Chỉ gửi bảng theo hệ (không sửa cột nào của majors) thì bỏ qua bước cập nhật majors.
       if (Object.keys(definedOnly(fields)).length || !programs) await majorRepository.update(c, code, fields);
       const saved = await savePrograms(c, code, programs);
-      await auditRepository.insert(c, { actorId: req.user.id, action: 'MAJOR_UPDATE', targetType: 'MAJOR', targetId: code, payload: { ...definedOnly(fields), programs }, ip: req.ip });
-      return { ...(await majorRepository.findByCodeForUpdate(c, code)), programs: saved };
+      const after = await majorRepository.findByCodeForUpdate(c, code);
+      const changes = diff(cur, after, ['name', 'faculty', 'description', 'state_support', 'enterprise_support', 'support_needs_verify', 'is_active', 'internal_note',
+        'quota_limit', 'quota_warn_at', 'support_mode', 'support_custom', 'recommend_priority', 'levels', 'tuition_per_month_min', 'tuition_per_month_max']);
+      await auditRepository.insert(c, { actorId: req.user.id, action: 'MAJOR_UPDATE', targetType: 'MAJOR', targetId: code, payload: { name: after.name, changes, programs: programDiff(programsBefore, saved) }, ip: req.ip });
+      return { ...after, programs: saved };
     });
     broadcast('CATALOG_UPDATED', { type: 'MAJOR', code });
     res.json({ major });
   }));
+  // Xóa ngành: còn lịch hẹn chưa xử lý thì phải xác nhận (force); lịch hẹn cũ giữ lại, chỉ bỏ liên kết ngành.
+  majors.delete('/:code', requirePermission('MAJOR_DELETE'), ah(async (req, res) => {
+    const code = v.str(req.params, 'code', { required: true, max: 60 });
+    const force = v.bool(req.query, 'force', { fallback: false });
+    const fac = scopedFaculty(req.user);
+    const removed = await db.withTransaction(async (c) => {
+      const cur = await majorRepository.findByCodeForUpdate(c, code);
+      if (!cur) throw new HttpError(404, 'Không tìm thấy ngành');
+      if (fac && cur.faculty !== fac) throw new HttpError(403, `Bạn chỉ được xóa ngành của khoa ${fac}`);
+      const { rows } = await c.query("SELECT COUNT(*)::int AS n FROM appointments WHERE major_code = ? AND status IN ('BOOKED', 'CHECKED_IN')", [code]);
+      if (rows[0].n && !force) {
+        throw Object.assign(new HttpError(409, `Ngành "${cur.name}" còn ${rows[0].n} lịch hẹn chưa xử lý. Nếu vẫn xóa, các lịch hẹn này giữ nguyên nhưng không còn gắn ngành.`, 'MAJOR_HAS_APPOINTMENTS'), { details: { appointments: rows[0].n } });
+      }
+      const programs = await majorProgramRepository.listByMajor(c, code);
+      await majorRepository.remove(c, code);
+      await auditRepository.insert(c, { actorId: req.user.id, action: 'MAJOR_DELETE', targetType: 'MAJOR', targetId: code, payload: { name: cur.name, faculty: cur.faculty, levels: cur.levels, programs, openAppointments: rows[0].n }, ip: req.ip });
+      return cur;
+    });
+    broadcast('CATALOG_UPDATED', { type: 'MAJOR', code });
+    res.json({ ok: true, name: removed.name });
+  }));
   r.use('/majors', majors);
+
+  // ---------------- Hệ tuyển sinh ----------------
+  const levels = express.Router();
+  levels.get('/', requirePermission('MAJOR_MANAGE'), ah(async (req, res) => res.json({
+    levels: await levelService.listAll(), usage: await levelService.usage(), canManage: hasPermission(req.user, 'LEVEL_MANAGE'),
+  })));
+  levels.post('/', requirePermission('LEVEL_MANAGE'), ah(async (req, res) => res.status(201).json({ level: await levelService.create(req.body, { actor: req.user, ip: req.ip }) })));
+  levels.put('/:code', requirePermission('LEVEL_MANAGE'), ah(async (req, res) => res.json({ level: await levelService.update(v.str(req.params, 'code', { required: true, max: 30 }), req.body, { actor: req.user, ip: req.ip }) })));
+  levels.delete('/:code', requirePermission('LEVEL_MANAGE'), ah(async (req, res) => res.json(await levelService.remove(v.str(req.params, 'code', { required: true, max: 30 }), { actor: req.user, ip: req.ip }))));
+  r.use('/levels', levels);
+
+  // ---------------- Kinh phí nhập học ----------------
+  const fees = express.Router();
+  fees.use(requirePermission('FEE_MANAGE'));
+  const feeCtx = async (req) => ({ actor: req.user, ip: req.ip, scopeMajors: await facultyMajorCodes(db, req.user) });
+  fees.get('/', ah(async (req, res) => {
+    const own = await facultyMajorCodes(db, req.user);
+    const items = await feeService.list({ includeInactive: true, all: true });
+    const { rows: majorList } = await db.query('SELECT code, name, faculty FROM majors ORDER BY faculty, name');
+    res.json({
+      items: items.map((i) => ({ ...i, can_edit: !own || own.has(i.major_code) })),
+      majors: own ? majorList.filter((m) => own.has(m.code)) : majorList,
+      allMajors: majorList, kinds: feeService.KINDS, levels: await levelService.listAll(), scopeFaculty: scopedFaculty(req.user),
+    });
+  }));
+  fees.post('/', ah(async (req, res) => res.status(201).json({ item: await feeService.create(req.body, await feeCtx(req)) })));
+  fees.put('/:id', ah(async (req, res) => res.json({ item: await feeService.update(v.idParam(req.params), req.body, await feeCtx(req)) })));
+  fees.delete('/:id', ah(async (req, res) => res.json(await feeService.remove(v.idParam(req.params), await feeCtx(req)))));
+  r.use('/fees', fees);
 
   // ---------------- Mục cẩm nang: hồ sơ, đợt nhận hồ sơ, liên hệ, giải thích hệ… ----------------
   const items = express.Router();

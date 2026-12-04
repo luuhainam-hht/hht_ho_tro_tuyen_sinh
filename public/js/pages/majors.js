@@ -5,8 +5,8 @@
   let siteConfig = {};
   let timer;
 
-  /** Cột hệ tuyển sinh theo thứ tự yêu cầu: SC, Hệ 9+, TC, CĐ. */
-  const LEVEL_COLS = [
+  /** Cột hệ tuyển sinh: lấy từ danh mục hệ Phòng Tuyển sinh quản lý (/api/meta › levelList), giữ thứ tự cột đã đặt. */
+  let LEVEL_COLS = [
     { code: 'SO_CAP', short: 'SC', long: 'Sơ cấp – ngắn hạn' },
     { code: 'HE_9_PLUS', short: 'Hệ 9+', long: 'THPT – Cao đẳng (tốt nghiệp THCS)' },
     { code: 'TRUNG_CAP', short: 'TC', long: 'Trung cấp' },
@@ -33,6 +33,10 @@
 
   /** Ba ô Nhà nước / Doanh nghiệp / Sinh viên: % và số tiền/tháng. */
   function supportCells(m) {
+    // "Cách tính khác": gộp 3 ô thành một ô ghi bằng lời.
+    if (m.support_mode === 'CUSTOM') {
+      return [el('td', { class: 'num-cell grp-start custom-support', colspan: '3', 'data-label': 'Hỗ trợ học phí' }, el('span', { class: 'small' }, m.support_custom || 'Hỏi Trung tâm Tuyển sinh'))];
+    }
     const state = m.state_support ? pct(m.state_support) : 0;
     const ent = m.enterprise_support ? pct(m.enterprise_support) : 0;
     const known = state !== null && ent !== null;
@@ -76,7 +80,7 @@
       el('tr', {},
         el('th', { rowspan: '2', scope: 'col' }, 'Ngành, nghề'),
         el('th', { rowspan: '2', scope: 'col' }, 'Khoa'),
-        el('th', { colspan: '4', scope: 'colgroup', class: 'group-th grp-start' }, 'Hệ tuyển sinh'),
+        el('th', { colspan: String(LEVEL_COLS.length), scope: 'colgroup', class: 'group-th grp-start' }, 'Hệ tuyển sinh'),
         el('th', { colspan: '3', scope: 'colgroup', class: 'group-th grp-start' }, 'Hỗ trợ học phí', el('span', { class: 'group-sub' }, '% và số tiền mỗi tháng'))),
       el('tr', {}, LEVEL_COLS.map((c, i) => headerButton('level', c, i)), SUPPORT_COLS.map((c, i) => headerButton('support', c, i))));
   }
@@ -101,17 +105,27 @@
     $('#major-count').textContent = `${majors.length} ngành phù hợp bộ lọc`;
     const rows = majors.map((m) => el('tr', {},
       el('td', { class: 'name-cell' }, el('a', { href: `/nganh-chi-tiet.html?code=${encodeURIComponent(m.code)}` }, m.name),
+        quotaTag(m.quota_status),
         m.listed_in_latest_table ? null : el('div', { class: 'small muted' }, 'Không có trong bảng ngành 08/2026 – hỏi lại trường')),
       el('td', { class: 'small' }, hht.facultyLink(m.faculty, siteConfig)),
       levelCells(m),
       supportCells(m)));
-    $('#major-rows').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: '9', class: 'empty' }, 'Không có ngành phù hợp. Thử bỏ bớt bộ lọc.'))]));
+    $('#major-rows').replaceChildren(...(rows.length ? rows : [el('tr', {}, el('td', { colspan: String(5 + LEVEL_COLS.length), class: 'empty' }, 'Không có ngành phù hợp. Thử bỏ bớt bộ lọc.'))]));
+  }
+
+  /** Ngành giới hạn chỉ tiêu: vàng "Chỉ còn N suất", đỏ "Đã đủ chỉ tiêu". */
+  function quotaTag(q) {
+    if (!q) return null;
+    if (q.status === 'FULL') return el('div', {}, el('span', { class: 'badge badge--stop' }, 'Đã đủ chỉ tiêu'));
+    if (q.status === 'WARN') return el('div', {}, el('span', { class: 'badge badge--warn' }, `Chỉ còn ${q.remaining} suất`));
+    return null;
   }
 
   async function init() {
+    const meta = await hht.meta();
+    if (meta.levelList?.length) LEVEL_COLS = meta.levelList.map((l) => ({ code: l.code, short: l.abbr, long: l.name }));
     renderHead();
     renderLegend();
-    const meta = await hht.meta();
     siteConfig = meta.config || {};
     for (const [k, v] of Object.entries(meta.levels)) form.level.append(el('option', { value: k }, v));
     const { faculties } = await apiClient.get('/api/handbook/overview');

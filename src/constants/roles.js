@@ -30,6 +30,12 @@ const PERMISSION_GROUPS = Object.freeze({
   HANDOFF: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'ADVISOR'],
   ANALYTICS: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'ADVISOR'],
   APPOINTMENT_MANAGE: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'ADVISOR'],
+  APPOINTMENT_CONFIG: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                       // giới hạn hồ sơ/ngày, báo vàng, khung giờ, OTP
+  LEVEL_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                             // thêm/sửa/xóa hệ tuyển sinh
+  MAJOR_DELETE: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'FACULTY'],                  // xóa ngành (FACULTY: ngành của khoa mình)
+  FEE_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'FACULTY'],                    // kinh phí nhập học (FACULTY: ngành của khoa mình)
+  RECOMMEND_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                         // câu hỏi gợi ý ngành, ưu tiên ngành
+  AUDIT_VIEW: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'FACULTY', 'ADVISOR'], // nhật ký thao tác tuyển sinh (xem phạm vi trong route)
   CONFIG: ['SUPER_ADMIN'],
   STAFF_MANAGEMENT: ['SUPER_ADMIN'],
 });

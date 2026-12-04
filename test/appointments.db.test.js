@@ -12,13 +12,23 @@ async function insertSlot(date, start, capacity) {
   const { rows } = await ctx.db.query('INSERT INTO appointment_slots (slot_date, start_time, end_time, capacity) VALUES (?, ?, ?, ?) RETURNING id', [date, start, end, capacity]);
   return Number(rows[0].id);
 }
-const book = (slotId, extra = {}) => request(app).post('/api/appointments').set('User-Agent', `ua-${Math.random()}`).send({ audience: 'CHINH_QUY', slotId, confirmedDocCodes: ['PHIEU_DANG_KY', 'HOC_BA'], ...extra });
+// Liên hệ bắt buộc (họ tên, SĐT, email): mỗi lượt đặt dùng một SĐT ngẫu nhiên. OTP tắt ở các test cũ, có test riêng bên dưới.
+const randomPhone = () => `09${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+const book = (slotId, extra = {}) => request(app).post('/api/appointments').set('User-Agent', `ua-${Math.random()}`).send({
+  audience: 'CHINH_QUY', slotId, confirmedDocCodes: ['PHIEU_DANG_KY', 'HOC_BA'],
+  contactName: 'Thí sinh thử', contactPhone: randomPhone(), contactEmail: 'thisinh@example.com', consent: true, ...extra,
+});
+async function setConfig(key, value) {
+  await ctx.db.query('UPDATE system_configs SET value = ? WHERE key = ?', [String(value), key]);
+  await ctx.c.configService.reload(key);
+}
 
 before(async () => {
   ctx = await createTestContext();
   app = ctx.app;
   await createStaff(ctx.db, 'tuvan', 'ADVISOR');
   H = await ctx.login('tuvan');
+  await setConfig('OTP_REQUIRED', false);
 });
 after(() => ctx.close());
 
@@ -33,7 +43,8 @@ test('sinh khung giờ theo cấu hình, idempotent', async () => {
 
 test('đặt lịch: nhận mã, checklist thiếu được ghi lại, không lộ liên hệ qua kênh công khai', async () => {
   const slot = await insertSlot(addDays(vnToday(), 3), '07:00', 5);
-  await book(slot, { contactPhone: '0912345678' }).expect(400); // có liên hệ mà chưa đồng ý
+  await book(slot, { contactPhone: '0912345678', consent: false }).expect(400); // có liên hệ mà chưa đồng ý
+  await book(slot, { contactEmail: null }).expect(400); // thiếu email (bắt buộc)
   const r = await book(slot, { contactName: 'Nguyễn Văn An', contactPhone: '0912345678', consent: true }).expect(201);
   assert.match(r.body.code, /^HS-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
   assert.ok(r.body.checklist.missingMandatory.some((m) => m.code === 'CCCD'));

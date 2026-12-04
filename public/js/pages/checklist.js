@@ -53,4 +53,9 @@
     await pick(hht.params().get('audience') || 'CHINH_QUY');
   }
   init().catch((e) => toast(e.message, 'error'));
+  // Kinh phí nhập học áp dụng chung (Phòng Tuyển sinh quản lý ở trang quản trị › Kinh phí nhập học).
+  apiClient.get('/api/handbook/fees').then((fees) => {
+    const box = hht.feeBox(fees, { title: 'Kinh phí nhập học (áp dụng chung)' });
+    if (box) { $('#common-fees').replaceChildren(box, el('p', { class: 'small mt-s mb-0' }, 'Học phí và khoản riêng từng ngành xem ở ', el('a', { href: '/nganh.html' }, 'trang chi tiết ngành'), '.')); $('#common-fees').classList.remove('hidden'); }
+  }).catch(() => {});
 })();

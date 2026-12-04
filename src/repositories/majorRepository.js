@@ -3,12 +3,14 @@ const { updateWhitelisted } = require('../utils/sqlUpdate');
 
 const UPDATABLE = new Set(['name', 'faculty', 'levels', 'description', 'quota', 'quota_9plus_cs1', 'quota_9plus_cs2',
   'tuition_per_month_min', 'tuition_per_month_max', 'state_support', 'enterprise_support', 'support_needs_verify', 'duration',
+  'quota_limit', 'quota_warn_at', 'support_mode', 'support_custom', 'recommend_priority',
   'admission_methods', 'career_paths', 'skills', 'work_styles', 'riasec_profile', 'subject_weights', 'profile_is_sample', 'internal_note', 'is_active']);
 
 // Cột trả cho trang công khai (không có internal_note).
 const PUBLIC_COLUMNS = `code, occupation_code, name, faculty, levels, levels_latest, listed_in_latest_table, description, quota,
   quota_9plus_cs1, quota_9plus_cs2, tuition_per_month_min, tuition_per_month_max, state_support, enterprise_support,
-  support_needs_verify, duration, admission_methods, career_paths, skills, work_styles, source_codes, profile_is_sample`;
+  support_needs_verify, duration, admission_methods, career_paths, skills, work_styles, source_codes, profile_is_sample,
+  quota_limit, support_mode, support_custom`;
 
 async function listActive(c, { year, level = null, faculty = null } = {}) {
   const { rows } = await c.query(
@@ -25,8 +27,10 @@ async function listActive(c, { year, level = null, faculty = null } = {}) {
 const findByCode = async (c, code) => (await c.query(`SELECT ${PUBLIC_COLUMNS}, riasec_profile, subject_weights FROM majors WHERE code = ?`, [code])).rows[0] || null;
 const findByCodeForUpdate = async (c, code) => (await c.query('SELECT * FROM majors WHERE code = ? FOR UPDATE', [code])).rows[0] || null;
 const listForScoring = async (c, year) => (await c.query(
-  `SELECT code, name, faculty, levels, riasec_profile, subject_weights, work_styles, state_support, enterprise_support, duration, career_paths
-     FROM majors WHERE is_active AND admission_year = ? AND cardinality(levels) > 0`, [year],
+  `SELECT m.code, m.name, m.faculty, m.levels, m.riasec_profile, m.subject_weights, m.work_styles, m.state_support, m.enterprise_support,
+          m.duration, m.career_paths, m.recommend_priority,
+          COALESCE(m.quota_limit, (SELECT SUM(COALESCE(p.quota_cs1, 0) + COALESCE(p.quota_cs2, 0) + COALESCE(p.quota_cs3, 0)) FROM major_programs p WHERE p.major_code = m.code), 0)::int AS total_quota
+     FROM majors m WHERE m.is_active AND m.admission_year = ? AND cardinality(m.levels) > 0`, [year],
 )).rows;
 /** Thêm ngành mới (Phòng Tuyển sinh/Khoa). Trả null khi trùng mã. */
 async function insert(c, fields) {
@@ -44,4 +48,7 @@ const faculties = async (c, year) => (await c.query(
   'SELECT faculty, COUNT(*)::int AS n FROM majors WHERE is_active AND admission_year = ? GROUP BY faculty ORDER BY faculty', [year],
 )).rows;
 
-module.exports = { listActive, findByCode, findByCodeForUpdate, listForScoring, listAll, insert, update, faculties, PUBLIC_COLUMNS };
+/** Xóa ngành (mục cẩm nang gắn ngành -> SET NULL, bảng theo hệ/kinh phí riêng -> xóa theo). */
+const remove = (c, code) => c.query('DELETE FROM majors WHERE code = ?', [code]);
+
+module.exports = { remove, listActive, findByCode, findByCodeForUpdate, listForScoring, listAll, insert, update, faculties, PUBLIC_COLUMNS };

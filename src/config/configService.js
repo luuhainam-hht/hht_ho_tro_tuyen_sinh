@@ -11,7 +11,7 @@ const ORDER = new Map(CONFIG_DEFAULTS.map((d, i) => [d.key, i]));
 
 const STRING_MAX_LENGTH = 2000;
 // Tham số chuỗi được phép để trống (tùy chọn).
-const EMPTY_ALLOWED = new Set(['AI_EXTRA_INSTRUCTIONS', 'LLM_FALLBACK_MODEL', 'GROQ_FALLBACK_MODEL']);
+const EMPTY_ALLOWED = new Set(['AI_EXTRA_INSTRUCTIONS', 'LLM_FALLBACK_MODEL', 'GROQ_FALLBACK_MODEL', 'SMS_GATEWAY_URL', 'SMS_GATEWAY_BODY', 'ZALO_OA_URL']);
 
 function normalizeByType(row, raw) {
   const input = String(raw ?? '').trim();
@@ -134,6 +134,11 @@ const KEY_VALIDATORS = {
       throw new HttpError(400, 'AI_WEB_ALLOWED_DOMAINS chỉ ghi tên miền, phân tách bằng dấu phẩy, vd: hht.edu.vn, moet.gov.vn');
     }
   },
+  OTP_MODE: (v) => { if (!['DEMO', 'SMS'].includes(v)) throw new HttpError(400, 'Cách gửi OTP chỉ nhận DEMO hoặc SMS'); },
+  SMS_GATEWAY_METHOD: (v) => { if (!['GET', 'POST'].includes(v)) throw new HttpError(400, 'Phương thức cổng SMS chỉ nhận GET hoặc POST'); },
+  SMS_GATEWAY_URL: (v) => { if (v && !/^https?:\/\/[^\s"'<>]+$/i.test(v)) throw new HttpError(400, 'Địa chỉ cổng SMS phải bắt đầu bằng http:// hoặc https://'); },
+  SMS_MESSAGE_TEMPLATE: (v) => { if (!v.includes('{code}')) throw new HttpError(400, 'Mẫu tin nhắn OTP phải có {code}'); },
+  ZALO_OA_URL: (v) => { if (v && !/^https:\/\/[^\s"'<>]+$/i.test(v)) throw new HttpError(400, 'Đường dẫn Zalo phải bắt đầu bằng https://'); },
   AI_ASSISTANT_NAME: (v) => { if (!v || v.length > 60) throw new HttpError(400, 'Tên trợ lý từ 1 đến 60 ký tự'); },
 };
 

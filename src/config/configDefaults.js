@@ -89,6 +89,8 @@ const CONFIG_DEFAULTS = [
   C('FACULTY_PAGES', '{"Chăm sóc sắc đẹp": "https://hht.edu.vn/khoa-hoc/khoa-cham-soc-sac-dep/", "Công nghệ Cơ khí": "https://hht.edu.vn/khoa-hoc/khoa-co-khi/", "Công nghệ thông tin": "https://hht.edu.vn/khoa-hoc/khoa-cong-nghe-thong-tin/", "Công nghệ ô tô": "https://hht.edu.vn/khoa-hoc/khoa-cong-nghe-o-to/", "Kinh tế – Du lịch": "https://hht.edu.vn/khoa-hoc/khoa-ngoai-ngu-kinh-te/", "Kỹ thuật Điện – Điện tử": "https://hht.edu.vn/khoa-hoc/khoa-dien-dien-tu/", "Ngoại ngữ – Đào tạo quốc tế": "https://hht.edu.vn/khoa-hoc/khoa-ngoai-ngu-dao-tao-quoc-te/", "Nông nghiệp – Tài nguyên – Môi trường": "https://hht.edu.vn/khoa-hoc/khoa-nn-tn-mt-2/", "Khoa học cơ bản": "https://hht.edu.vn/khoa-hoc/khoa-khoa-hoc-co-ban/"}', 'JSON', 'Trang giới thiệu các khoa', 'Bấm tên khoa trên trang Ngành học sẽ mở trang giới thiệu khoa trên hht.edu.vn. Dạng {"Tên khoa": "https://…"}; tên khoa ghi đúng như cột Khoa của ngành', { isPublic: true }),
   C('OFFICIAL_REGISTER_URL', 'https://hht.edu.vn/dang-ky-ho-so-tuyen-sinh-truc-tuyen/', 'STRING', 'Trang đăng ký chính thức', 'Trang đăng ký xét tuyển trực tuyến chính thức', { isPublic: true }),
   C('FANPAGE_URL', 'https://facebook.com/tuyensinh.hht.edu.vn', 'STRING', 'Trang Facebook tuyển sinh', 'Đường dẫn trang Facebook tuyển sinh (chân trang)', { isPublic: true }),
+  C('OFFICE_HOURS_TEXT', 'Thứ Hai – Thứ Bảy: 7h30 – 11h30 và 13h30 – 17h00', 'STRING', 'Giờ làm việc', 'Giờ tiếp nhận hồ sơ, tư vấn trực tiếp (hiện trên trang Liên hệ)', { isPublic: true }),
+  C('ZALO_OA_URL', '', 'STRING', 'Zalo OA tuyển sinh', 'Đường dẫn Zalo Official Account (nếu có), hiện trên trang Liên hệ', { isPublic: true }),
   C('SUBMISSION_ADDRESS', 'Trung tâm Tuyển sinh & Giải quyết việc làm – Tầng 1 nhà A, Cơ sở 1, Phố Nhuệ Giang, Phường Xuân Phương, TP. Hà Nội', 'STRING', 'Địa chỉ nộp hồ sơ', 'Địa chỉ nộp hồ sơ (hiện trên lịch hẹn)', { isPublic: true }),
   C('CHAT_GREETING', 'Chào bạn! Đây là kênh tư vấn tuyển sinh của Trường Cao đẳng Công nghệ cao Hà Nội. Bạn cần tìm hiểu về ngành học, học phí, hồ sơ hay lịch xét tuyển?', 'STRING', 'Lời chào trợ lý', 'Lời chào đầu cuộc trò chuyện', { isPublic: true }),
   C('HANDOFF_ENABLED', true, 'BOOL', 'Cho gửi câu hỏi cho cán bộ', 'Cho phép thí sinh gửi câu hỏi cho cán bộ', { isPublic: true }),
@@ -99,6 +101,7 @@ const CONFIG_DEFAULTS = [
   ...group('RECOMMEND'),
   C('RECOMMEND_WEIGHTS', '{"riasec":0.6,"subject":0.25,"preference":0.15}', 'JSON', 'Trọng số gợi ý ngành', 'Trọng số chấm điểm gợi ý ngành (tổng = 1)'),
   C('RECOMMEND_TOP_N', 3, 'INT', 'Số ngành gợi ý', 'Số ngành gợi ý', { min: 1, max: 10 }),
+  C('RECOMMEND_PRIORITY_BOOST', 0.08, 'NUMBER', 'Mức ưu tiên ngành chỉ tiêu cao', 'Cộng thêm điểm (0–0,3) cho ngành được đánh dấu "Ưu tiên gợi ý" và ngành có tổng chỉ tiêu cao / còn nhiều suất; 0 = không ưu tiên', { min: 0, max: 0.3 }),
   // --- Đặt lịch nộp hồ sơ (M6) – MẪU, chờ trường xác nhận ---
   ...group('APPOINTMENT'),
   C('APPOINTMENT_ENABLED', true, 'BOOL', 'Bật đặt lịch', 'Bật đặt lịch hẹn nộp hồ sơ', { isPublic: true }),
@@ -111,6 +114,19 @@ const CONFIG_DEFAULTS = [
   C('APPOINTMENT_MAX_ACTIVE_PER_VISITOR', 1, 'INT', 'Số lịch mỗi người', 'Số lịch đang hiệu lực tối đa mỗi người', { min: 1, max: 5 }),
   C('APPOINTMENT_MAX_RESCHEDULE', 2, 'INT', 'Số lần đổi lịch', 'Số lần đổi lịch tối đa', { min: 0, max: 10 }),
   C('APPOINTMENT_REQUIRE_COMPLETE', false, 'BOOL', 'Bắt buộc đủ giấy tờ', 'Bắt buộc đủ giấy bắt buộc mới cho đặt lịch'),
+  C('APPOINTMENT_REQUIRE_CONTACT', true, 'BOOL', 'Bắt buộc họ tên, SĐT, email', 'Thí sinh phải nhập họ tên, số điện thoại và email khi đặt lịch (địa chỉ thường trú không bắt buộc)', { isPublic: true }),
+  C('APPOINTMENT_DAILY_LIMIT', 0, 'INT', 'Giới hạn hồ sơ mỗi ngày', 'Số hồ sơ (lịch hẹn) tối đa nhận trong một ngày; 0 = chỉ giới hạn theo sức chứa từng khung giờ. Sửa riêng từng ngày ở tab Lịch hẹn', { min: 0, max: 100000, isPublic: true }),
+  C('APPOINTMENT_WARN_REMAINING', 20, 'INT', 'Báo vàng khi còn (lịch)', 'Ngày còn ít hơn hoặc bằng số chỗ này thì trang đặt lịch và trang quản trị hiện cảnh báo màu vàng', { min: 0, max: 10000, isPublic: true }),
+  C('QUOTA_WARN_THRESHOLD', 10, 'INT', 'Báo vàng chỉ tiêu ngành khi còn', 'Ngành có giới hạn chỉ tiêu: còn ít hơn hoặc bằng số suất này thì hiện cảnh báo vàng (từng ngành có thể đặt riêng)', { min: 0, max: 10000, isPublic: true }),
+  C('OTP_REQUIRED', true, 'BOOL', 'Bắt buộc xác thực SĐT bằng OTP', 'Thí sinh phải nhập mã OTP gửi về số điện thoại trước khi xác nhận đặt lịch', { isPublic: true }),
+  C('OTP_MODE', 'DEMO', 'STRING', 'Cách gửi OTP', 'DEMO = chạy thử, mã hiện ngay trên màn hình (chưa có nhà mạng SMS); SMS = gửi qua cổng SMS cấu hình bên dưới'),
+  C('OTP_TTL_MINUTES', 5, 'INT', 'Hiệu lực mã OTP (phút)', 'Mã OTP hết hạn sau số phút này', { min: 1, max: 30 }),
+  C('OTP_RESEND_SECONDS', 60, 'INT', 'Chờ gửi lại OTP (giây)', 'Khoảng cách tối thiểu giữa hai lần gửi mã cho cùng số điện thoại', { min: 15, max: 600 }),
+  C('OTP_MAX_PER_HOUR', 5, 'INT', 'Số mã OTP tối đa mỗi giờ / SĐT', 'Chống gửi tin nhắn hàng loạt tốn tiền', { min: 1, max: 30 }),
+  C('SMS_GATEWAY_URL', '', 'STRING', 'Địa chỉ cổng SMS', 'URL gọi nhà cung cấp SMS (eSMS, SpeedSMS, Viettel…). Dùng {phone} {message} {apiKey} {secretKey}; khóa đặt trong .env (SMS_API_KEY, SMS_SECRET_KEY, SMS_GATEWAY_AUTH)'),
+  C('SMS_GATEWAY_METHOD', 'GET', 'STRING', 'Phương thức gọi cổng SMS', 'GET hoặc POST'),
+  C('SMS_GATEWAY_BODY', '', 'STRING', 'Nội dung gửi cổng SMS (POST)', 'Mẫu JSON khi dùng POST, vd {"to":"{phone}","content":"{message}"}; để trống nếu dùng GET'),
+  C('SMS_MESSAGE_TEMPLATE', 'Ma xac thuc dat lich nop ho so HHT: {code}. Hieu luc {minutes} phut. Khong chia se ma nay.', 'STRING', 'Mẫu tin nhắn OTP', 'Viết không dấu để tin không bị tách; {code} = mã, {minutes} = số phút hiệu lực'),
 ];
 
 const CONFIG_META = Object.freeze(Object.fromEntries(CONFIG_DEFAULTS.map((d) => [d.key, { group: d.group, label: d.label }])));

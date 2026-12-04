@@ -37,6 +37,11 @@ const { createAppointmentService } = require('./services/submission/appointmentS
 const { createVisitorHasher } = require('./services/visitor');
 const { createJobRunner } = require('./services/jobRunner');
 const { createScheduler } = require('./services/scheduler');
+const { createLevelService } = require('./services/levelService');
+const { createFeeService } = require('./services/feeService');
+const { createOtpService } = require('./services/otpService');
+const { createQuotaService } = require('./services/quotaService');
+const { createRecommendQuestionService } = require('./services/recommendQuestionService');
 
 function createContainer({ db = getDb(), logger = console, llmTransport, groqTransport, mindtekTransport, fetchImpl } = {}) {
   const isOriginAllowed = createOriginChecker();
@@ -60,9 +65,11 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   const aiKeyService = createAiKeyService({ db, llm, secret: env.SECRET_ENCRYPTION_KEY, broadcast, logger });
   const uploadDir = path.resolve(env.UPLOAD_DIR);
 
-  // Danh sách ngành cho bộ phân loại: nạp lười, làm mới mỗi 5 phút.
+  const levelService = createLevelService({ db, broadcast, logger });
+  // Danh sách ngành cho bộ phân loại: nạp lười, làm mới mỗi 5 phút (kèm danh mục hệ tuyển sinh).
   let majorsCache = { at: 0, rows: [] };
   const refreshMajors = async () => {
+    await levelService.refresh();
     const { rows } = await db.query('SELECT code, name FROM majors WHERE is_active');
     majorsCache = { at: Date.now(), rows };
   };
@@ -85,11 +92,15 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   const kbService = createKbService({ db, configService, broadcast, uploadDir });
   const faqService = createFaqService({ db, configService, broadcast });
   const handoffService = createHandoffService({ db, configService, broadcast, classifier });
-  const handbookService = createHandbookService({ db, configService });
-  const recommendService = createRecommendService({ db, configService, llm, logger });
+  const recommendQuestionService = createRecommendQuestionService({ db, broadcast });
+  const quotaService = createQuotaService({ db, configService });
+  const recommendService = createRecommendService({ db, configService, llm, logger, questionService: recommendQuestionService, quotaService });
+  const feeService = createFeeService({ db, configService, broadcast });
+  const otpService = createOtpService({ db, configService, logger, ...(fetchImpl ? { fetchImpl } : {}) });
+  const handbookService = createHandbookService({ db, configService, feeService, quotaService });
   const analyticsService = createAnalyticsService({ db, configService, llm, logger });
   const maintenanceService = createMaintenanceService({ db, configService, classifier });
-  const appointmentService = createAppointmentService({ db, configService, broadcast });
+  const appointmentService = createAppointmentService({ db, configService, broadcast, quotaService, otpService });
   const messengerService = createMessengerService({ db, configService, answerService, env, logger, ...(fetchImpl ? { fetchImpl } : {}) });
   const staffService = createStaffService({ db, configService });
   const visitorHash = createVisitorHasher(env.VISITOR_HASH_SECRET);
@@ -109,7 +120,11 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
       },
       REEMBED_ALL: (p) => ingestService.reembedMissing({ reset: Boolean(p.reset) }),
       CLASSIFY_MESSAGES: () => maintenanceService.classifyMessages(),
-      PURGE_OLD_DATA: () => maintenanceService.purgeOldData(),
+      PURGE_OLD_DATA: async () => {
+        const out = await maintenanceService.purgeOldData();
+        await otpService.purge().catch((err) => logger.warn('[otp] dọn mã cũ lỗi:', err.message));
+        return out;
+      },
       GENERATE_SLOTS: () => appointmentService.generateSlots(),
       APPOINTMENT_NO_SHOW: () => appointmentService.markNoShows(),
     },
@@ -124,6 +139,8 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
 
   function onBusEvent(type, payload) {
     if (type === 'CONFIG_UPDATED' && payload?.key) configService.reload(payload.key).catch((err) => logger.warn('[config] reload lỗi:', err.message));
+    if (type === 'LEVELS_UPDATED') levelService.refresh().catch(() => {});
+    if (type === 'RECOMMEND_QUESTIONS_UPDATED') recommendQuestionService.invalidate();
     if (type === 'AI_KEYS_UPDATED') aiKeyService.reload().catch((err) => logger.warn('[aiKeys] reload lỗi:', err.message));
     wsHub.localBroadcast(type, payload, { remote: true });
   }
@@ -131,7 +148,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   return {
     env, db, logger, isOriginAllowed, wsHub, broadcast, pgBus, configService, llm, aiMeter, aiKeyService, authService, staffService, classifier, faqMatcher, retriever, liveKnowledge,
     answerService, ingestService, kbService, faqService, handoffService, handbookService, recommendService, analyticsService,
-    maintenanceService, appointmentService, messengerService, visitorHash, jobRunner, scheduler, onBusEvent, refreshMajors,
+    maintenanceService, appointmentService, messengerService, levelService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, onBusEvent, refreshMajors,
     pgBusState: () => ({ connected: pgBus.isConnected() }),
   };
 }

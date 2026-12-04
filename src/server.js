@@ -65,6 +65,8 @@ function createApp(c) {
   app.use('/api/admin/staff', staff, require('./routes/adminStaffRoutes')(deps));
   app.use('/api/admin/system', staff, require('./routes/adminConfigRoutes')(deps));
   app.use('/api/admin/ai', staff, require('./routes/adminAiRoutes')(deps));
+  app.use('/api/admin/audit', staff, require('./routes/adminAuditRoutes')(deps));
+  app.use('/api/admin/recommend', staff, require('./routes/adminRecommendRoutes')(deps));
   app.use('/api', require('./routes/publicRoutes')(deps)); // mount trần: luôn SAU CÙNG
 
   app.use(express.static(PUBLIC_DIR, {

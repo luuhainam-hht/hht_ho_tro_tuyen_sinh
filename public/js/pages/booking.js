@@ -1,7 +1,11 @@
 (function () {
   'use strict';
   const { fmtDate, weekday, params } = hht;
-  const state = { step: 0, audience: params().get('audience') || 'CHINH_QUY', majorCode: params().get('major') || '', items: [], confirmed: new Set(), days: [], day: null, slotId: null };
+  const state = {
+    step: 0, audience: params().get('audience') || 'CHINH_QUY', majorCode: params().get('major') || '', items: [], confirmed: new Set(), days: [], day: null, slotId: null,
+    majors: [], contact: {}, otp: { phone: null, token: null, sentAt: 0, wait: 60, demo: null },
+  };
+  let cfg = {};
   const root = $('#booking');
 
   function stepper() {
@@ -23,12 +27,20 @@
   async function step1() {
     const meta = await hht.meta();
     await loadChecklist();
+    cfg = meta.config || {};
     const majors = (await apiClient.get('/api/handbook/majors')).majors;
+    state.majors = majors;
+    const label = (m) => {
+      const q = m.quota_status;
+      const fee = m.tuition_per_month_min ? ` · học phí từ ${hht.money(m.tuition_per_month_min)}/tháng` : '';
+      return `${m.name}${q?.status === 'FULL' ? ' — ĐÃ ĐỦ CHỈ TIÊU' : q?.status === 'WARN' ? ` — chỉ còn ${q.remaining} suất` : ''}${fee}`;
+    };
     root.replaceChildren(el('div', { class: 'form' },
       el('fieldset', {}, el('legend', {}, 'Bạn nộp hồ sơ theo đối tượng nào?'),
         el('div', { class: 'choice-grid' }, Object.entries(meta.audiences).map(([k, v]) => el('button', { type: 'button', class: 'choice', 'data-action': 'audience', 'data-value': k, 'aria-pressed': String(k === state.audience) }, v)))),
       el('label', {}, 'Ngành dự định đăng ký (không bắt buộc)',
-        el('select', { id: 'major' }, el('option', { value: '' }, 'Chưa chọn'), majors.map((m) => el('option', { value: m.code, selected: m.code === state.majorCode }, m.name)))),
+        el('select', { id: 'major' }, el('option', { value: '' }, 'Chưa chọn'), majors.map((m) => el('option', { value: m.code, selected: m.code === state.majorCode, disabled: m.quota_status?.status === 'FULL' }, label(m))))),
+      el('div', { id: 'major-quota' }),
       el('fieldset', {}, el('legend', {}, 'Giấy tờ bạn đã chuẩn bị'),
         el('ul', { class: 'doc-list', id: 'docs' }, state.items.map((i) => el('li', {}, el('label', { class: 'doc' },
           el('input', { type: 'checkbox', value: i.code, checked: state.confirmed.has(i.code) }),
@@ -36,7 +48,15 @@
       el('p', { class: 'small muted' }, 'Chưa đủ giấy vẫn đặt lịch được; danh sách còn thiếu sẽ hiện trên phiếu hẹn để bạn chuẩn bị.'),
       el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary', 'data-action': 'next' }, 'Chọn ngày giờ'))));
     $('#docs').addEventListener('change', (e) => { if (e.target.checked) state.confirmed.add(e.target.value); else state.confirmed.delete(e.target.value); });
-    $('#major').addEventListener('change', (e) => { state.majorCode = e.target.value; });
+    const showQuota = () => {
+      const m = state.majors.find((x) => x.code === state.majorCode);
+      const q = m?.quota_status;
+      $('#major-quota').replaceChildren(q?.status === 'WARN' ? el('div', { class: 'warn-box' }, el('strong', {}, `Ngành ${m.name} chỉ còn ${q.remaining} suất nhận hồ sơ.`), ' Hãy hoàn tất đặt lịch sớm để giữ chỗ.')
+        : q?.status === 'FULL' ? el('div', { class: 'full-box' }, `Ngành ${m.name} đã đủ chỉ tiêu. Vui lòng chọn ngành khác hoặc gọi hotline.`) : null);
+    };
+    $('#major').addEventListener('change', (e) => { state.majorCode = e.target.value; showQuota(); });
+    if (state.majors.find((x) => x.code === state.majorCode)?.quota_status?.status === 'FULL') state.majorCode = '';
+    showQuota();
   }
 
   async function step2() {
@@ -49,29 +69,79 @@
     }
     if (!state.day || !state.days.find((d) => d.date === state.day)) state.day = state.days[0].date;
     const day = state.days.find((d) => d.date === state.day);
+    const dayClass = (d) => `choice ${d.full ? 'choice--full' : d.warn ? 'choice--warn' : ''}`;
+    const dayNote = (d) => (d.full ? 'Đã đủ hồ sơ' : d.warn ? `Sắp đầy – còn ${d.remaining} chỗ` : `Còn ${d.remaining} chỗ`);
     root.replaceChildren(el('div', { class: 'form' },
       el('fieldset', {}, el('legend', {}, 'Chọn ngày'),
-        el('div', { class: 'choice-grid' }, state.days.map((d) => el('button', { type: 'button', class: 'choice', 'data-action': 'day', 'data-value': d.date, 'aria-pressed': String(d.date === state.day) },
-          `${weekday(d.date)}, ${fmtDate(d.date)}`, el('small', {}, `Còn ${d.remaining} chỗ`))))),
+        el('div', { class: 'choice-grid' }, state.days.map((d) => el('button', { type: 'button', class: dayClass(d), 'data-action': 'day', 'data-value': d.date, 'aria-pressed': String(d.date === state.day), disabled: d.full },
+          `${weekday(d.date)}, ${fmtDate(d.date)}`, el('small', {}, dayNote(d)))))),
+      day.warn ? el('div', { class: 'warn-box' }, el('strong', {}, `Ngày ${fmtDate(day.date)} sắp đủ hồ sơ: chỉ còn ${day.remaining} chỗ.`), day.dailyLimit ? ` Nhà trường nhận tối đa ${day.dailyLimit} hồ sơ/ngày.` : '') : null,
       el('fieldset', {}, el('legend', {}, `Khung giờ ngày ${fmtDate(day.date)}`),
-        el('div', { class: 'choice-grid' }, day.slots.map((s) => el('button', { type: 'button', class: 'choice', 'data-action': 'slot', 'data-value': s.id, 'aria-pressed': String(Number(s.id) === state.slotId), disabled: s.remaining <= 0 },
+        el('div', { class: 'choice-grid' }, day.slots.map((s) => el('button', { type: 'button', class: `choice ${s.remaining > 0 && s.remaining <= 3 ? 'choice--warn' : ''}`, 'data-action': 'slot', 'data-value': s.id, 'aria-pressed': String(Number(s.id) === state.slotId), disabled: s.remaining <= 0 },
           `${s.start_time} – ${s.end_time}`, el('small', {}, s.remaining > 0 ? `Còn ${s.remaining} chỗ` : 'Hết chỗ'))))),
       el('div', { class: 'btn-row' }, el('button', { class: 'btn', 'data-action': 'back' }, 'Quay lại'), el('button', { class: 'btn btn--primary', 'data-action': 'next', disabled: !state.slotId }, 'Tiếp tục'))));
+  }
+
+  const otpOn = () => cfg.OTP_REQUIRED !== false;
+  const requireContact = () => cfg.APPOINTMENT_REQUIRE_CONTACT !== false;
+  const normPhone = (v) => String(v || '').replace(/[\s.-]/g, '').replace(/^\+84/, '0');
+  const phoneOk = (v) => /^0\d{9}$/.test(normPhone(v));
+
+  /** Ô xác thực OTP: Gửi mã -> nhập 6 số -> Xác thực (đổi số điện thoại thì phải xác thực lại). */
+  function otpBlock() {
+    const verified = state.otp.token && state.otp.phone === normPhone(state.contact.contactPhone);
+    if (!otpOn()) return null;
+    if (verified) return el('div', { class: 'otp-box otp-box--ok', id: 'otp-box' }, el('strong', {}, '✓ Số điện thoại đã được xác thực'), el('span', { class: 'small muted' }, ` (${state.otp.phone})`));
+    const sent = state.otp.phone && state.otp.phone === normPhone(state.contact.contactPhone);
+    return el('div', { class: 'otp-box', id: 'otp-box' },
+      el('p', { class: 'small mb-0' }, el('strong', {}, 'Xác thực số điện thoại: '), sent ? `mã 6 số đã gửi tới ${state.otp.phone}.` : 'bấm "Gửi mã OTP" để nhận mã qua tin nhắn.'),
+      state.otp.demo && sent ? el('p', { class: 'note small mb-0' }, 'Chế độ chạy thử (chưa kết nối nhà mạng SMS) – mã của bạn: ', el('strong', {}, state.otp.demo)) : null,
+      el('div', { class: 'otp-row' },
+        el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'otp-send', id: 'otp-send' }, sent ? 'Gửi lại mã' : 'Gửi mã OTP'),
+        sent ? el('input', { id: 'otp-code', inputmode: 'numeric', maxlength: '6', placeholder: 'Nhập 6 số', autocomplete: 'one-time-code', 'aria-label': 'Mã OTP' }) : null,
+        sent ? el('button', { type: 'button', class: 'btn btn--sm btn--primary', 'data-action': 'otp-verify' }, 'Xác thực') : null),
+      el('span', { class: 'hint', id: 'otp-wait' }));
+  }
+  function refreshOtp() { const box = $('#otp-box'); const n = otpBlock(); if (box && n) box.replaceWith(n); else if (box && !n) box.remove(); tickWait(); }
+  function tickWait() {
+    clearInterval(tickWait.t);
+    const btn = $('#otp-send'); const w = $('#otp-wait');
+    if (!btn || !state.otp.sentAt) return;
+    const run = () => {
+      const left = Math.ceil(state.otp.wait - (Date.now() - state.otp.sentAt) / 1000);
+      btn.disabled = left > 0; if (w) w.textContent = left > 0 ? `Có thể gửi lại sau ${left} giây` : '';
+      if (left <= 0) clearInterval(tickWait.t);
+    };
+    run(); tickWait.t = setInterval(run, 1000);
   }
 
   function step3() {
     const day = state.days.find((d) => d.date === state.day);
     const slot = day?.slots.find((s) => Number(s.id) === state.slotId);
-    root.replaceChildren(el('form', { class: 'form', 'data-action': 'submit' },
+    const c = state.contact;
+    const req = requireContact();
+    const star = () => (req ? el('span', { class: 'req', 'aria-hidden': 'true' }, ' *') : null);
+    const form = el('form', { class: 'form', 'data-action': 'submit', noValidate: true },
       el('p', { class: 'note' }, `Lịch đã chọn: ${weekday(state.day)}, ${fmtDate(state.day)}, ${slot?.start_time} – ${slot?.end_time}.`),
-      el('p', { class: 'small muted mb-0' }, 'Thông tin liên hệ không bắt buộc, chỉ dùng để nhắc lịch và giúp bạn lấy lại mã hẹn.'),
+      el('p', { class: 'small muted mb-0' }, req ? 'Các ô có dấu * là bắt buộc. Thông tin dùng để nhắc lịch, xác nhận hồ sơ và giúp bạn lấy lại mã hẹn.' : 'Thông tin liên hệ không bắt buộc, chỉ dùng để nhắc lịch và giúp bạn lấy lại mã hẹn.'),
       el('div', { class: 'form-grid' },
-        el('label', {}, 'Họ tên', el('input', { name: 'contactName', maxlength: '100', autocomplete: 'name' })),
-        el('label', {}, 'Số điện thoại', el('input', { name: 'contactPhone', inputmode: 'tel', maxlength: '15', autocomplete: 'tel' })),
-        el('label', {}, 'Email', el('input', { name: 'contactEmail', type: 'email', maxlength: '254', autocomplete: 'email' }))),
-      el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'consent' }),
-        el('span', {}, 'Tôi đồng ý để Nhà trường dùng thông tin liên hệ trên để nhắc lịch hẹn và hỗ trợ tuyển sinh.')),
-      el('div', { class: 'btn-row' }, el('button', { type: 'button', class: 'btn', 'data-action': 'back' }, 'Quay lại'), el('button', { type: 'submit', class: 'btn btn--tag' }, 'Xác nhận đặt lịch'))));
+        el('label', {}, el('span', {}, 'Họ và tên', star()), el('input', { name: 'contactName', maxlength: '100', autocomplete: 'name', required: req, value: c.contactName || '' })),
+        el('label', {}, el('span', {}, 'Số điện thoại', star()), el('input', { name: 'contactPhone', inputmode: 'tel', maxlength: '15', autocomplete: 'tel', required: req, value: c.contactPhone || '', placeholder: '09xxxxxxxx' })),
+        el('label', {}, el('span', {}, 'Email', star()), el('input', { name: 'contactEmail', type: 'email', maxlength: '254', autocomplete: 'email', required: req, value: c.contactEmail || '' }))),
+      otpBlock(),
+      el('label', {}, el('span', {}, 'Địa chỉ thường trú ', el('span', { class: 'hint' }, '(không bắt buộc)')),
+        el('input', { name: 'contactAddress', maxlength: '300', autocomplete: 'street-address', value: c.contactAddress || '', placeholder: 'Số nhà, thôn/xóm, xã/phường, tỉnh/thành phố' })),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'consent', checked: Boolean(c.consent) }),
+        el('span', {}, 'Tôi đồng ý để Nhà trường dùng thông tin liên hệ trên để nhắc lịch hẹn và hỗ trợ tuyển sinh.', star())),
+      el('div', { class: 'btn-row' }, el('button', { type: 'button', class: 'btn', 'data-action': 'back' }, 'Quay lại'), el('button', { type: 'submit', class: 'btn btn--tag' }, 'Xác nhận đặt lịch')));
+    form.addEventListener('input', (e) => {
+      const f = Object.fromEntries(new FormData(form));
+      const phoneChanged = e.target.name === 'contactPhone' && normPhone(f.contactPhone) !== normPhone(state.contact.contactPhone);
+      Object.assign(state.contact, f, { consent: form.consent.checked });
+      if (phoneChanged) refreshOtp();
+    });
+    root.replaceChildren(form);
+    tickWait();
   }
 
   function step4(a) {
@@ -107,12 +177,46 @@
     slot: (b) => { state.slotId = Number(b.dataset.value); return render(); },
     next: () => { state.step += 1; return render(); },
     back: () => { state.step -= 1; return render(); },
+    async 'otp-send'(b) {
+      const phone = normPhone(state.contact.contactPhone);
+      if (!phoneOk(phone)) { toast('Số điện thoại chưa đúng (10 số, bắt đầu bằng 0)', 'error'); $('input[name="contactPhone"]')?.focus(); return; }
+      b.disabled = true;
+      try {
+        const r = await apiClient.post('/api/appointments/otp/send', { phone });
+        state.otp = { phone, token: null, sentAt: Date.now(), wait: r.resendAfterSeconds || 60, demo: r.demoCode || null };
+        toast(r.demoCode ? `Chế độ chạy thử – mã OTP: ${r.demoCode}` : 'Đã gửi mã OTP qua tin nhắn', 'ok');
+        refreshOtp(); $('#otp-code')?.focus();
+      } catch (e) {
+        toast(e.message, 'error'); b.disabled = false;
+        if (e.details?.retryAfter) { state.otp.sentAt = Date.now(); state.otp.wait = e.details.retryAfter; tickWait(); }
+      }
+    },
+    async 'otp-verify'() {
+      const code = ($('#otp-code')?.value || '').trim();
+      if (!/^\d{6}$/.test(code)) { toast('Mã OTP gồm 6 chữ số', 'error'); return; }
+      try {
+        const r = await apiClient.post('/api/appointments/otp/verify', { phone: state.otp.phone, code });
+        state.otp.token = r.otpToken; state.otp.demo = null;
+        toast('Đã xác thực số điện thoại', 'ok'); refreshOtp();
+      } catch (e) { toast(e.message, 'error'); }
+    },
     async submit(form) {
       const f = Object.fromEntries(new FormData(form));
+      const consent = form.consent.checked;
+      if (requireContact()) {
+        const miss = [!f.contactName?.trim() && 'họ tên', !f.contactPhone?.trim() && 'số điện thoại', !f.contactEmail?.trim() && 'email'].filter(Boolean);
+        if (miss.length) { toast(`Vui lòng nhập ${miss.join(', ')}`, 'error'); return; }
+        if (!consent) { toast('Vui lòng tích ô đồng ý dùng thông tin liên hệ', 'error'); return; }
+      }
+      if (f.contactPhone && !phoneOk(f.contactPhone)) { toast('Số điện thoại chưa đúng (10 số, bắt đầu bằng 0)', 'error'); return; }
+      if (f.contactEmail && !form.contactEmail.checkValidity()) { toast('Email chưa đúng định dạng', 'error'); return; }
+      const verified = state.otp.token && state.otp.phone === normPhone(f.contactPhone);
+      if (otpOn() && f.contactPhone && !verified) { toast('Vui lòng xác thực số điện thoại bằng mã OTP trước khi đặt lịch', 'error'); $('#otp-send')?.focus(); return; }
       try {
         const a = await apiClient.post('/api/appointments', {
           audience: state.audience, majorCode: state.majorCode || null, slotId: state.slotId, confirmedDocCodes: [...state.confirmed],
-          contactName: f.contactName || null, contactPhone: f.contactPhone || null, contactEmail: f.contactEmail || null, consent: f.consent === 'on',
+          contactName: f.contactName?.trim() || null, contactPhone: f.contactPhone ? normPhone(f.contactPhone) : null, contactEmail: f.contactEmail?.trim() || null,
+          contactAddress: f.contactAddress?.trim() || null, consent, otpToken: verified ? state.otp.token : null,
         });
         state.step = 3;
         stepper();
@@ -120,7 +224,9 @@
         toast('Đã đặt lịch', 'ok');
       } catch (e) {
         toast(e.message, 'error');
-        if (e.status === 409 && /hết chỗ|đã đóng|quá sát/.test(e.message)) { state.step = 1; state.slotId = null; render(); }
+        if (e.code === 'OTP_INVALID') { state.otp.token = null; refreshOtp(); }
+        if (e.code === 'QUOTA_FULL') { state.step = 0; state.majorCode = ''; render(); }
+        if (e.status === 409 && /hết chỗ|đã đóng|quá sát|đủ .* hồ sơ/.test(e.message)) { state.step = 1; state.slotId = null; render(); }
       }
     },
   });

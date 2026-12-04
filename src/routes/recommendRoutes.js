@@ -7,7 +7,7 @@ const recommendationRepository = require('../repositories/recommendationReposito
 
 module.exports = function recommendRoutes({ db, recommendService, visitorHash, limits }) {
   const r = express.Router();
-  r.get('/questionnaire', (_req, res) => res.json(recommendService.questionnaire()));
+  r.get('/questionnaire', ah(async (_req, res) => res.json(await recommendService.questionnaire())));
   r.post('/', limits.recommend, ah(async (req, res) => {
     res.json(await recommendService.recommend({
       answers: req.body?.answers, sessionId: v.uuid(req.body, 'sessionId'), visitorHash: visitorHash(req),

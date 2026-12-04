@@ -4,13 +4,14 @@
  * Mọi hàm nhận (client, …) để dùng chung transaction với majors.
  */
 
-/** Thứ tự cột hiển thị: Hệ 9+, SC, TC, CĐ (theo yêu cầu của Nhà trường). */
-const LEVEL_ORDER = ['HE_9_PLUS', 'SO_CAP', 'TRUNG_CAP', 'CAO_DANG'];
-const LEVEL_SHORT = { HE_9_PLUS: 'Hệ 9+', SO_CAP: 'Sơ cấp', TRUNG_CAP: 'Trung cấp', CAO_DANG: 'Cao đẳng' };
+// Thứ tự cột và tên ngắn của hệ lấy từ danh mục hệ tuyển sinh (Phòng Tuyển sinh sửa được, xem constants/catalog.js).
+const { LEVEL_LIST, LEVEL_SHORT } = require('../constants/catalog');
+
+const levelIndex = (code) => { const i = LEVEL_LIST.findIndex((l) => l.code === code); return i < 0 ? 999 : i; };
 const COLUMNS = 'major_code, level, quota_cs1, quota_cs2, quota_cs3, duration, tuition_min, tuition_max, tuition_note, methods, note, updated_at';
 const FIELDS = ['quota_cs1', 'quota_cs2', 'quota_cs3', 'duration', 'tuition_min', 'tuition_max', 'tuition_note', 'methods', 'note'];
 
-const byLevel = (a, b) => LEVEL_ORDER.indexOf(a.level) - LEVEL_ORDER.indexOf(b.level);
+const byLevel = (a, b) => levelIndex(a.level) - levelIndex(b.level) || a.level.localeCompare(b.level);
 
 async function listByMajor(c, code) {
   const { rows } = await c.query(`SELECT ${COLUMNS} FROM major_programs WHERE major_code = ?`, [code]);
@@ -57,7 +58,10 @@ async function syncMajorSummary(c, code) {
   const p9 = programs.find((p) => p.level === 'HE_9_PLUS');
   const duration = programs.filter((p) => p.duration).map((p) => `${LEVEL_SHORT[p.level]}: ${p.duration}`).join('; ') || null;
   // Học phí chung của ngành = khoảng học phí của hệ Trung cấp/Cao đẳng (hỗ trợ học phí % tính trên mức này).
-  const paid = programs.filter((p) => (p.level === 'TRUNG_CAP' || p.level === 'CAO_DANG') && (p.tuition_min || p.tuition_max));
+  // Ngành chỉ có hệ khác (vd hệ mới Phòng Tuyển sinh thêm) thì lấy học phí của mọi hệ có nhập học phí.
+  const withFee = programs.filter((p) => p.tuition_min || p.tuition_max);
+  const tcCd = withFee.filter((p) => p.level === 'TRUNG_CAP' || p.level === 'CAO_DANG');
+  const paid = tcCd.length ? tcCd : withFee.filter((p) => p.level !== 'HE_9_PLUS');
   const lo = paid.length ? Math.min(...paid.map((p) => p.tuition_min ?? p.tuition_max)) : null;
   const hi = paid.length ? Math.max(...paid.map((p) => p.tuition_max ?? p.tuition_min)) : null;
   await c.query(
@@ -94,4 +98,4 @@ async function backfillMissing(c) {
     ON CONFLICT (major_code, level) DO NOTHING`);
 }
 
-module.exports = { LEVEL_ORDER, LEVEL_SHORT, FIELDS, listByMajor, mapByMajors, replaceForMajor, syncMajorSummary, backfillMissing };
+module.exports = { levelIndex, LEVEL_SHORT, FIELDS, listByMajor, mapByMajors, replaceForMajor, syncMajorSummary, backfillMissing };

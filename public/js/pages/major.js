@@ -3,8 +3,8 @@
   const { money, params, fmtDate } = hht;
   const code = params().get('code');
 
-  /** Cột theo thứ tự Nhà trường yêu cầu: Hệ 9+, SC, TC, CĐ. */
-  const LEVELS = [
+  /** Cột theo danh mục hệ tuyển sinh (thứ tự Phòng Tuyển sinh đặt); bản dưới đây dùng khi chưa tải được danh mục. */
+  let LEVELS = [
     ['HE_9_PLUS', 'Hệ 9+', 'THPT – Cao đẳng'],
     ['SO_CAP', 'SC', 'Sơ cấp'],
     ['TRUNG_CAP', 'TC', 'Trung cấp'],
@@ -101,27 +101,37 @@
     const cfg = (await hht.meta().catch(() => ({}))).config || {};
     $('#major-faculty').replaceChildren(hht.facultyLink(m.faculty, cfg, { label: `Khoa ${m.faculty}` }), m.occupation_code ? ` · Mã nghề ${m.occupation_code}` : '');
 
+    const metaAll = await hht.meta().catch(() => ({}));
+    if (metaAll.levelList?.length) LEVELS = metaAll.levelList.map((l) => [l.code, l.abbr, l.shortName === l.abbr ? l.name : l.shortName]);
     const support = el('dl', { class: 'spec mt-m' });
     const srow = (k, v) => v && support.append(el('dt', {}, k), el('dd', {}, v));
-    srow('Nhà nước hỗ trợ', m.state_support);
-    srow('Doanh nghiệp hỗ trợ', m.enterprise_support);
+    if (m.support_mode === 'CUSTOM') srow('Cách hỗ trợ', m.support_custom || 'Hỏi Trung tâm Tuyển sinh');
+    else {
+      srow('Nhà nước hỗ trợ', m.state_support);
+      srow('Doanh nghiệp hỗ trợ', m.enterprise_support);
+    }
+    const q = m.quota_status;
+    const quotaNote = q?.status === 'FULL' ? el('div', { class: 'full-box mb-m' }, el('strong', {}, 'Ngành đã đủ chỉ tiêu nhận hồ sơ. '), 'Bạn có thể chọn ngành cùng khoa hoặc gọi hotline để được tư vấn.')
+      : q?.status === 'WARN' ? el('div', { class: 'warn-box mb-m' }, el('strong', {}, `Chỉ còn ${q.remaining} suất`), ' nhận hồ sơ ngành này. Hãy đặt lịch nộp hồ sơ sớm.') : null;
 
     const main = el('div', {},
       el('div', { class: 'panel' }, el('h2', {}, 'Giới thiệu'), el('p', {}, m.description || 'Đang cập nhật.'),
         m.career_paths?.length ? [el('h3', {}, 'Cơ hội việc làm'), el('ul', {}, m.career_paths.map((c) => el('li', {}, c)))] : null,
         m.profile_is_sample ? el('p', { class: 'small muted' }, 'Mô tả và hướng nghề nghiệp mang tính tham khảo, đang được cán bộ tư vấn hoàn thiện.') : null),
-      el('div', { class: 'panel' }, el('h2', {}, 'Thông tin tuyển sinh'), programTable(m), programCards(m),
+      el('div', { class: 'panel' }, el('h2', {}, 'Thông tin tuyển sinh'), quotaNote, programTable(m), programCards(m),
         support.childElementCount ? [el('h3', { class: 'mt-m' }, 'Hỗ trợ học phí'), support] : null,
         (m.state_support || m.enterprise_support) && m.support_needs_verify
           ? el('p', { class: 'note small mt-m' }, 'Mức hỗ trợ học phí của ngành này khác nhau giữa các bảng ngành đã công bố. Vui lòng xác nhận với Trung tâm Tuyển sinh.') : null,
         !m.listed_in_latest_table ? el('p', { class: 'note note--stop small mt-m' }, 'Ngành không có trong bảng ngành tháng 08/2026 (có thể đã hết chỉ tiêu đợt trước). Hãy gọi hotline để biết còn tuyển hay không.') : null),
+      m.fees?.items?.length ? el('div', { class: 'panel' }, hht.feeBox(m.fees, { title: 'Kinh phí nhập học' })) : null,
       majorItems(m));
     const side = el('div', {},
       el('div', { class: 'panel' }, el('h3', {}, 'Bạn còn thắc mắc?'),
         el('p', { class: 'small' }, 'Hỏi thêm về học phí, thời gian học, cơ hội việc làm của ngành này.'),
         el('div', { class: 'btn-row' },
           el('button', { class: 'btn btn--tag', 'data-action': 'ask', 'data-question': `Ngành ${m.name} học những gì, ra trường làm gì?`, 'data-major': m.code }, 'Hỏi thêm về ngành này'),
-          el('a', { class: 'btn', href: `/ho-so.html?major=${encodeURIComponent(m.code)}` }, 'Xem hồ sơ cần nộp'))),
+          el('a', { class: 'btn', href: `/ho-so.html?major=${encodeURIComponent(m.code)}` }, 'Xem hồ sơ cần nộp'),
+          q?.status === 'FULL' ? null : el('a', { class: 'btn', href: `/dat-lich.html?major=${encodeURIComponent(m.code)}` }, 'Đặt lịch nộp hồ sơ'))),
       m.related?.length ? el('div', { class: 'panel' }, el('h3', {}, 'Cùng khoa'),
         el('ul', {}, m.related.map((r) => el('li', {}, el('a', { href: `/nganh-chi-tiet.html?code=${encodeURIComponent(r.code)}` }, r.name))))) : null);
     $('#major-detail').replaceChildren(main, side);

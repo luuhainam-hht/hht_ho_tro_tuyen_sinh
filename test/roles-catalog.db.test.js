@@ -192,7 +192,8 @@ test('bảng thông tin tuyển sinh theo hệ: Khoa sửa ngành của khoa mì
   await request(app).put(`/api/admin/catalog/majors/${other.code}`).set(H.admin).send({ programs: [{ level: 'SO_CAP', duration: '3 tháng' }] }).expect(200);
   await request(app).put(`/api/admin/catalog/majors/${other.code}`).set(H.leader).send({ programs: [] }).expect(403);
   const audit = await ctx.db.query("SELECT payload FROM audit_logs WHERE target_type = 'MAJOR' AND target_id = ? ORDER BY id DESC LIMIT 1", [own.code]);
-  assert.equal(audit.rows[0].payload.programs.length, 2, 'nhật ký ghi lại bảng đã lưu');
+  assert.ok(audit.rows[0].payload.programs && typeof audit.rows[0].payload.programs === 'object', 'nhật ký ghi lại thay đổi bảng theo hệ');
+  assert.ok(Object.keys(audit.rows[0].payload.programs).length >= 1, 'nhật ký có ít nhất một hệ thay đổi');
 });
 
 test('Khoa: thêm/sửa mục tuyển sinh gắn với ngành của khoa mình; không sửa mục chung hay khoa khác', async () => {

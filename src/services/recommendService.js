@@ -10,7 +10,7 @@
 const { HttpError } = require('../utils/httpError');
 const { uuid } = require('../utils/crypto');
 const { RIASEC, RIASEC_ITEMS, SUBJECTS, EDUCATION, WORK_STYLES } = require('../constants/recommendQuestionnaire');
-const { LEVELS } = require('../constants/catalog');
+const { LEVELS, LEVEL_LIST } = require('../constants/catalog');
 const majorRepository = require('../repositories/majorRepository');
 const recommendationRepository = require('../repositories/recommendationRepository');
 const { buildRecommendExplainPrompt } = require('./ai/promptBuilder');
@@ -18,15 +18,34 @@ const { buildRecommendExplainPrompt } = require('./ai/promptBuilder');
 const TYPES = Object.keys(RIASEC);
 const LANGUAGE_OR_ABROAD = /Tiếng|Ngoại ngữ|Hàn Quốc/;
 
-/** Điểm RIASEC 0–1 từ câu trả lời Likert 1–5. */
-function riasecScores(likert) {
+/** Điểm RIASEC 0–1 từ câu trả lời Likert 1–5 (items = câu đang bật do Phòng Tuyển sinh quản lý). */
+function riasecScores(likert, items = RIASEC_ITEMS) {
   const out = {};
   for (const t of TYPES) {
-    const items = RIASEC_ITEMS.filter((i) => i.type === t);
-    const vals = items.map((i) => Number(likert[i.id]));
-    out[t] = vals.reduce((s, v) => s + (v - 1) / 4, 0) / items.length;
+    const list = items.filter((i) => i.type === t);
+    const vals = list.map((i) => Number(likert[i.id]));
+    out[t] = list.length ? vals.reduce((s, v) => s + (v - 1) / 4, 0) / list.length : 0;
   }
   return out;
+}
+
+/**
+ * Hệ được học theo trình độ đầu vào: lấy từ danh mục hệ (education_levels, Phòng Tuyển sinh chỉnh được);
+ * danh mục chưa nạp thì dùng bảng cố định cũ.
+ */
+function allowedLevelsFor(education) {
+  const fromCatalog = LEVEL_LIST.filter((l) => l.isActive !== false && (l.educationLevels || []).includes(education)).map((l) => l.code);
+  return fromCatalog.length ? fromCatalog : EDUCATION[education].allowedLevels;
+}
+
+/**
+ * Ưu tiên ngành chỉ tiêu cao: điểm cộng = boost × (0,5 × [ngành được đánh dấu ưu tiên] + 0,5 × tỉ lệ chỉ tiêu so với ngành nhiều nhất).
+ * Ngành đã đủ chỉ tiêu (quotaFull) không được cộng.
+ */
+function priorityBonus(m, boost, maxQuota) {
+  if (!boost || m.quotaFull) return 0;
+  const q = maxQuota ? Math.min(1, (m.total_quota || 0) / maxQuota) : 0;
+  return boost * (0.5 * (m.recommend_priority ? 1 : 0) + 0.5 * q);
 }
 
 function cosine(a, b) {
@@ -63,9 +82,10 @@ function preferenceMatch(major, pref) {
 }
 
 /** Hàm thuần: chấm điểm, lọc ràng buộc cứng, xếp hạng (unit test được). */
-function score({ answers, majors, weights, topN }) {
-  const user = riasecScores(answers.riasec);
-  const allowed = EDUCATION[answers.education].allowedLevels;
+function score({ answers, majors, weights, topN, items = RIASEC_ITEMS, boost = 0 }) {
+  const user = riasecScores(answers.riasec, items);
+  const allowed = allowedLevelsFor(answers.education);
+  const maxQuota = Math.max(0, ...majors.map((m) => m.total_quota || 0));
   const levelFilter = answers.preferences?.desiredLevel && answers.preferences.desiredLevel !== 'ANY'
     ? [answers.preferences.desiredLevel].filter((l) => allowed.includes(l)) : allowed;
   const results = [];
@@ -77,8 +97,9 @@ function score({ answers, majors, weights, topN }) {
       subject: subjectMatch(answers.subjects || {}, m.subject_weights),
       preference: preferenceMatch(m, answers.preferences || {}),
     };
-    const total = weights.riasec * parts.riasec + weights.subject * parts.subject + weights.preference * parts.preference;
-    results.push({ majorCode: m.code, name: m.name, faculty: m.faculty, levels, score: Math.round(total * 1000) / 10, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, Math.round(v * 100)])), major: m });
+    const bonus = priorityBonus(m, boost, maxQuota);
+    const total = Math.min(1, weights.riasec * parts.riasec + weights.subject * parts.subject + weights.preference * parts.preference + bonus);
+    results.push({ prioritized: bonus > 0 && Boolean(m.recommend_priority), majorCode: m.code, name: m.name, faculty: m.faculty, levels, score: Math.round(total * 1000) / 10, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, Math.round(v * 100)])), major: m });
   }
   results.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   return { user, results: results.slice(0, topN) };
@@ -98,14 +119,15 @@ function reasonsFor(r, user, answers) {
   if (answers.preferences?.wantsTuitionSupport && (r.major.state_support || r.major.enterprise_support)) {
     reasons.push('Ngành nằm trong danh sách có chính sách hỗ trợ học phí (mức cụ thể cần xác nhận với Trung tâm Tuyển sinh).');
   }
-  reasons.push(`Có thể học ở hệ: ${r.levels.map((l) => LEVELS[l]).join(', ')}.`);
+  if (r.prioritized) reasons.push('Ngành đang được Nhà trường ưu tiên tuyển sinh (chỉ tiêu lớn, nhu cầu việc làm cao).');
+  reasons.push(`Có thể học ở hệ: ${r.levels.map((l) => LEVELS[l] || l).join(', ')}.`);
   return reasons;
 }
 
-function validateAnswers(a) {
+function validateAnswers(a, items = RIASEC_ITEMS) {
   if (!a || typeof a !== 'object') throw new HttpError(400, 'Thiếu câu trả lời');
   if (!EDUCATION[a.education]) throw new HttpError(400, 'Vui lòng chọn trình độ học vấn hiện tại');
-  for (const item of RIASEC_ITEMS) {
+  for (const item of items) {
     const v = Number(a.riasec?.[item.id]);
     if (!Number.isInteger(v) || v < 1 || v > 5) throw new HttpError(400, 'Vui lòng trả lời đủ các câu về sở thích (thang 1–5)');
   }
@@ -117,11 +139,21 @@ function validateAnswers(a) {
   if (p.workStyle && !WORK_STYLES[p.workStyle]) throw new HttpError(400, 'Môi trường làm việc không hợp lệ');
 }
 
-function createRecommendService({ db, configService, llm, logger = console }) {
+function createRecommendService({ db, configService, llm, logger = console, questionService = null, quotaService = null }) {
+  const items = async () => (questionService ? questionService.activeItems() : RIASEC_ITEMS);
+
   async function recommend({ answers, sessionId = null, visitorHash = null }) {
-    validateAnswers(answers);
+    const questions = await items();
+    validateAnswers(answers, questions);
     const majors = await majorRepository.listForScoring(db, configService.get('CURRENT_ADMISSION_YEAR'));
-    const { user, results } = score({ answers, majors, weights: configService.get('RECOMMEND_WEIGHTS'), topN: configService.get('RECOMMEND_TOP_N') });
+    if (quotaService) {
+      const st = await quotaService.statusMap(majors.map((m) => m.code));
+      for (const m of majors) m.quotaFull = st.get(m.code)?.status === 'FULL';
+    }
+    const { user, results } = score({
+      answers, majors: majors.filter((m) => !m.quotaFull), weights: configService.get('RECOMMEND_WEIGHTS'), topN: configService.get('RECOMMEND_TOP_N'),
+      items: questions, boost: configService.getOr('RECOMMEND_PRIORITY_BOOST', 0),
+    });
     const output = results.map((r) => ({
       majorCode: r.majorCode, name: r.name, faculty: r.faculty, levels: r.levels, score: r.score, parts: r.parts,
       reasons: reasonsFor(r, user, answers), careers: r.major.career_paths || [],
@@ -147,8 +179,11 @@ function createRecommendService({ db, configService, llm, logger = console }) {
 
   return {
     recommend,
-    questionnaire: () => ({ riasecItems: RIASEC_ITEMS, riasecLabels: RIASEC, subjects: SUBJECTS, education: EDUCATION, workStyles: WORK_STYLES, levels: LEVELS }),
+    questionnaire: async () => ({
+      riasecItems: await items(), riasecLabels: RIASEC, subjects: SUBJECTS, education: EDUCATION, workStyles: WORK_STYLES,
+      levels: Object.fromEntries(LEVEL_LIST.filter((l) => l.isActive !== false).map((l) => [l.code, l.name])),
+    }),
   };
 }
 
-module.exports = { createRecommendService, score, riasecScores, cosine, subjectMatch };
+module.exports = { createRecommendService, score, riasecScores, cosine, subjectMatch, allowedLevelsFor, priorityBonus };

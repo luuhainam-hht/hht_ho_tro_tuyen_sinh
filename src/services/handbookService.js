@@ -7,7 +7,7 @@
 const { HttpError } = require('../utils/httpError');
 const { normalizeVi } = require('../utils/textNormalize');
 const { vnToday } = require('../utils/time');
-const { LEVELS, AUDIENCES, TOPICS, COPY_TYPES } = require('../constants/catalog');
+const { LEVELS, LEVEL_LIST, AUDIENCES, TOPICS, COPY_TYPES } = require('../constants/catalog');
 const majorRepository = require('../repositories/majorRepository');
 const admissionItemRepository = require('../repositories/admissionItemRepository');
 const majorProgramRepository = require('../repositories/majorProgramRepository');
@@ -21,7 +21,13 @@ function scheduleStatus(item, today) {
   return 'ONGOING';
 }
 
-function createHandbookService({ db, configService }) {
+/** Trạng thái chỉ tiêu cho trang công khai: chỉ báo còn bao nhiêu suất khi sắp hết/hết (không lộ số đã nhận). */
+function publicQuota(q) {
+  if (!q || q.status === 'NONE') return null;
+  return { status: q.status, remaining: q.status === 'OK' ? null : q.remaining, limit: q.limit };
+}
+
+function createHandbookService({ db, configService, feeService = null, quotaService = null }) {
   const year = () => configService.get('CURRENT_ADMISSION_YEAR');
 
   async function listMajors({ level = null, faculty = null, q = null, support = null } = {}) {
@@ -32,6 +38,10 @@ function createHandbookService({ db, configService }) {
     }
     if (support === 'STATE') rows = rows.filter((m) => m.state_support);
     if (support === 'ENTERPRISE') rows = rows.filter((m) => m.enterprise_support);
+    if (quotaService) {
+      const st = await quotaService.statusMap(rows.map((m) => m.code));
+      for (const m of rows) m.quota_status = publicQuota(st.get(m.code));
+    }
     return rows;
   }
 
@@ -44,11 +54,13 @@ function createHandbookService({ db, configService }) {
     delete m.riasec_profile;
     delete m.subject_weights;
     // Bảng thông tin tuyển sinh theo hệ + mục riêng của ngành (hồ sơ/đợt/liên hệ do Phòng Tuyển sinh, Khoa thêm).
-    const [programs, items] = await Promise.all([
+    const [programs, items, fees, quota] = await Promise.all([
       majorProgramRepository.listByMajor(db, code),
       admissionItemRepository.listForMajor(db, year(), code),
+      feeService ? feeService.forMajor(code) : null,
+      quotaService ? quotaService.statusOf(code) : null,
     ]);
-    return { ...m, related, programs, items };
+    return { ...m, related, programs, items, fees, quota_status: publicQuota(quota) };
   }
 
   async function checklist({ audience, majorCode = null }) {
@@ -106,9 +118,14 @@ function createHandbookService({ db, configService }) {
     };
   }
 
-  const meta = () => ({ levels: LEVELS, audiences: AUDIENCES, topics: TOPICS, copyTypes: COPY_TYPES, config: configService.getPublic(), admissionYear: year() });
+  const activeLevels = () => LEVEL_LIST.filter((l) => l.isActive !== false);
+  const meta = () => ({
+    levels: Object.fromEntries(activeLevels().map((l) => [l.code, LEVELS[l.code]])),
+    levelList: activeLevels().map(({ code, abbr, shortName, name, description }) => ({ code, abbr, shortName, name, description })), audiences: AUDIENCES, topics: TOPICS, copyTypes: COPY_TYPES, config: configService.getPublic(), admissionYear: year() });
 
-  return { listMajors, majorDetail, checklist, schedule, contacts, guideSteps, info, faqByTopic, sources, overview, meta };
+  const commonFees = () => (feeService ? feeService.common() : { items: [], total: 0, payable: [], reductions: [] });
+
+  return { commonFees, listMajors, majorDetail, checklist, schedule, contacts, guideSteps, info, faqByTopic, sources, overview, meta };
 }
 
 module.exports = { createHandbookService, scheduleStatus };
