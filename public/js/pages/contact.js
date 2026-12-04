@@ -142,6 +142,9 @@
   async function load() {
     const [{ items }, meta] = await Promise.all([apiClient.get('/api/handbook/contacts'), hht.meta().catch(() => ({ config: {} }))]);
     const cfg = meta.config || {};
+    // Tiêu đề + lời giới thiệu do Phòng Tuyển sinh/Admin sửa (Admin › Thông tin tuyển sinh › Liên hệ); để trống thì giữ chữ mặc định trong HTML.
+    if (cfg.CONTACT_PAGE_TITLE?.trim()) { $('#contact-title').textContent = cfg.CONTACT_PAGE_TITLE.trim(); document.title = `${cfg.CONTACT_PAGE_TITLE.trim()} – Tuyển sinh HHT`; }
+    if (cfg.CONTACT_PAGE_INTRO?.trim()) $('#contact-intro').textContent = cfg.CONTACT_PAGE_INTRO.trim();
     const groups = new Map();
     for (const i of items) { if (!groups.has(i.audience)) groups.set(i.audience, []); groups.get(i.audience).push(i); }
     const typed = [...groups].map(([g, list]) => ({ g, list, kind: classify(g) }));

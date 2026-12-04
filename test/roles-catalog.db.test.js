@@ -123,6 +123,10 @@ test('Phòng Tuyển sinh: sửa hồ sơ (trang Hồ sơ) và thông tin liên 
   await request(app).put('/api/admin/system/configs/HOTLINE').set(H.office).send({ value: '1' }).expect(403);
   await request(app).put('/api/admin/catalog/contact-configs/HOTLINE').set(H.faculty).send({ value: '1' }).expect(403);
   assert.equal((await request(app).get('/api/meta')).body.config.HOTLINE, '0981 999 888');
+  // Tiêu đề + lời giới thiệu trang Liên hệ: Phòng TS sửa được, hiện công khai
+  assert.ok(cfgs.some((c) => c.key === 'CONTACT_PAGE_TITLE') && cfgs.some((c) => c.key === 'CONTACT_PAGE_INTRO'));
+  await request(app).put('/api/admin/catalog/contact-configs/CONTACT_PAGE_INTRO').set(H.office).send({ value: 'Liên hệ Phòng Tuyển sinh để được tư vấn.' }).expect(200);
+  assert.equal((await request(app).get('/api/meta')).body.config.CONTACT_PAGE_INTRO, 'Liên hệ Phòng Tuyển sinh để được tư vấn.');
 });
 
 test('Phòng Tuyển sinh duyệt FAQ do Khoa soạn', async () => {

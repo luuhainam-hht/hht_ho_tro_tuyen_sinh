@@ -90,6 +90,8 @@ const CONFIG_DEFAULTS = [
   C('OFFICIAL_REGISTER_URL', 'https://hht.edu.vn/dang-ky-ho-so-tuyen-sinh-truc-tuyen/', 'STRING', 'Trang đăng ký chính thức', 'Trang đăng ký xét tuyển trực tuyến chính thức', { isPublic: true }),
   C('FANPAGE_URL', 'https://facebook.com/tuyensinh.hht.edu.vn', 'STRING', 'Trang Facebook tuyển sinh', 'Đường dẫn trang Facebook tuyển sinh (chân trang)', { isPublic: true }),
   C('OFFICE_HOURS_TEXT', 'Thứ Hai – Thứ Bảy: 7h30 – 11h30 và 13h30 – 17h00', 'STRING', 'Giờ làm việc', 'Giờ tiếp nhận hồ sơ, tư vấn trực tiếp (hiện trên trang Liên hệ)', { isPublic: true }),
+  C('CONTACT_PAGE_TITLE', 'Liên hệ tuyển sinh', 'STRING', 'Tiêu đề trang Liên hệ', 'Dòng tiêu đề lớn đầu trang Liên hệ (để trống: dùng "Liên hệ tuyển sinh")', { isPublic: true }),
+  C('CONTACT_PAGE_INTRO', 'Gọi, nhắn tin hoặc đến trực tiếp Trung tâm Tuyển sinh & Giải quyết việc làm – cán bộ tư vấn luôn sẵn sàng hỗ trợ bạn.', 'STRING', 'Lời giới thiệu trang Liên hệ', 'Đoạn giới thiệu dưới tiêu đề trang Liên hệ', { isPublic: true }),
   C('ZALO_OA_URL', '', 'STRING', 'Zalo OA tuyển sinh', 'Đường dẫn Zalo Official Account (nếu có), hiện trên trang Liên hệ', { isPublic: true }),
   C('SUBMISSION_ADDRESS', 'Trung tâm Tuyển sinh & Giải quyết việc làm – Tầng 1 nhà A, Cơ sở 1, Phố Nhuệ Giang, Phường Xuân Phương, TP. Hà Nội', 'STRING', 'Địa chỉ nộp hồ sơ', 'Địa chỉ nộp hồ sơ (hiện trên lịch hẹn)', { isPublic: true }),
   C('CHAT_GREETING', 'Chào bạn! Đây là kênh tư vấn tuyển sinh của Trường Cao đẳng Công nghệ cao Hà Nội. Bạn cần tìm hiểu về ngành học, học phí, hồ sơ hay lịch xét tuyển?', 'STRING', 'Lời chào trợ lý', 'Lời chào đầu cuộc trò chuyện', { isPublic: true }),
