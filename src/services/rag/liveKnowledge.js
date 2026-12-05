@@ -13,6 +13,7 @@ const { normalizeVi, coverage } = require('../../utils/textNormalize');
 const { vnToday } = require('../../utils/time');
 const { LEVELS, LEVEL_LIST, AUDIENCES, COPY_TYPES } = require('../../constants/catalog');
 const majorProgramRepository = require('../../repositories/majorProgramRepository');
+const { phoneDisplay } = require('../contactCardService');
 
 const LIVE_TITLE = 'Dữ liệu tuyển sinh cập nhật trên hệ thống';
 const HEAD_BONUS = 1;
@@ -223,11 +224,16 @@ function createLiveKnowledge({ db, configService, logger = console }) {
     // 8) Liên hệ
     const cfg = (k) => configService.getOr(k, '');
     const contacts = items.filter((i) => i.kind === 'CONTACT' && !/CẦN BỔ SUNG|không công bố/i.test(i.detail));
+    // Cán bộ tư vấn (thẻ có ảnh trên trang Liên hệ) – Phòng Tuyển sinh/cán bộ sửa là trợ lý đọc số mới ngay.
+    const { rows: cards } = await db.query('SELECT full_name, position, phone, zalo_phone, email FROM contact_cards WHERE is_visible AND phone IS NOT NULL ORDER BY order_no, id')
+      .catch(() => ({ rows: [] }));
+    const cardLines = cards.map((k) => `- ${k.position} – ${k.full_name}: ${phoneDisplay(k.phone)}${k.zalo_phone && k.zalo_phone !== k.phone ? ` (Zalo ${phoneDisplay(k.zalo_phone)})` : ' (gọi hoặc Zalo)'}${k.email ? `; ${k.email}` : ''}`);
     const contactLines = [
       cfg('HOTLINE') ? `- Hotline tuyển sinh: ${cfg('HOTLINE')}` : null,
       cfg('ADMISSION_EMAIL') ? `- Email tuyển sinh: ${cfg('ADMISSION_EMAIL')}` : null,
       cfg('SUBMISSION_ADDRESS') ? `- Địa chỉ nộp hồ sơ: ${cfg('SUBMISSION_ADDRESS')}` : null,
       cfg('OFFICIAL_REGISTER_URL') ? `- Đăng ký xét tuyển trực tuyến: ${cfg('OFFICIAL_REGISTER_URL')}` : null,
+      ...cardLines,
       ...contacts.map((i) => `- ${i.audience} – ${i.title}: ${i.detail}`),
     ].filter(Boolean);
     if (contactLines.length) add('Liên hệ tuyển sinh', `Thông tin liên hệ tuyển sinh của ${cfg('SCHOOL_NAME') || 'Nhà trường'}:\n${contactLines.join('\n')}`, '/lien-he.html');

@@ -5,7 +5,9 @@ const v = require('../utils/validate');
 const ah = require('../utils/asyncHandler');
 const { LEVELS, AUDIENCES } = require('../constants/catalog');
 
-module.exports = function handbookRoutes({ handbookService }) {
+const { sendPhoto } = require('./adminContactCardRoutes');
+
+module.exports = function handbookRoutes({ handbookService, contactCardService }) {
   const r = express.Router();
   r.get('/overview', ah(async (_req, res) => res.json(await handbookService.overview())));
   r.get('/majors', ah(async (req, res) => res.json({
@@ -25,6 +27,13 @@ module.exports = function handbookRoutes({ handbookService }) {
   })));
   r.get('/schedule', ah(async (_req, res) => res.json({ items: await handbookService.schedule() })));
   r.get('/contacts', ah(async (_req, res) => res.json({ items: await handbookService.contacts() })));
+  // Thẻ cán bộ tư vấn (ảnh, số gọi/Zalo) do Phòng Tuyển sinh và chính cán bộ cập nhật.
+  r.get('/contact-cards', ah(async (_req, res) => res.json({ cards: await contactCardService.listPublic() })));
+  r.get('/contact-cards/:id/photo', ah(async (req, res) => {
+    const p = await contactCardService.photo(v.idParam(req.params));
+    // URL có ?v=<phiên bản ảnh>: đổi ảnh là đổi URL -> cache dài hạn an toàn.
+    sendPhoto(res, p, { cache: String(req.query.v) === String(p.version) ? 'public, max-age=31536000, immutable' : 'public, max-age=300' });
+  }));
   r.get('/fees', ah(async (_req, res) => res.json(await handbookService.commonFees())));
   r.get('/info', ah(async (_req, res) => res.json(await handbookService.info())));
   r.get('/guide', ah(async (_req, res) => res.json({ steps: await handbookService.guideSteps() })));

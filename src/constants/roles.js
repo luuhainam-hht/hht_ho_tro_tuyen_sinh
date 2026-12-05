@@ -30,6 +30,8 @@ const PERMISSION_GROUPS = Object.freeze({
   ADMISSION_INFO: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'FACULTY', 'ADVISOR'],     // hồ sơ, đợt, hướng dẫn, liên hệ, giải thích hệ (FACULTY: mục của ngành thuộc khoa mình)
   DOC_CHECKLIST_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                     // thêm/sửa/xóa danh mục giấy tờ cần chuẩn bị (trang Hồ sơ + bước 1 đặt lịch)
   CONTACT_CONFIG: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                           // hotline, email, địa chỉ nộp hồ sơ…
+  CONTACT_CARD_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                      // thẻ cán bộ tư vấn (ảnh, số) trên trang Liên hệ: thêm/sửa/ẩn/xóa, gắn tài khoản
+  CONTACT_CARD_SELF: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'FACULTY', 'ADVISOR'], // tự sửa thẻ liên hệ của mình (khi được gắn)
   HANDOFF: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'ADVISOR'],
   ANALYTICS: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'ADVISOR'],
   APPOINTMENT_MANAGE: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'ADVISOR'],

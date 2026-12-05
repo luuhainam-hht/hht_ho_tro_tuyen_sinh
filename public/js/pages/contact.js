@@ -95,6 +95,24 @@
     })));
   }
 
+  /** Thẻ cán bộ tư vấn có ảnh (Phòng Tuyển sinh / chính cán bộ cập nhật ở Admin › Đội ngũ tư vấn). */
+  function team(cards) {
+    return section('Đội ngũ tư vấn tuyển sinh', 'Bấm số để gọi ngay, hoặc nhắn Zalo cho cán bộ tư vấn.', el('div', { class: 'people-grid people-grid--team' }, cards.map((c) => {
+      const zalo = c.zaloPhone || c.phone;
+      return el('article', { class: 'person-card' },
+        c.photoUrl
+          ? el('div', { class: 'avatar avatar--photo' }, el('img', { src: c.photoUrl, alt: `Ảnh ${c.fullName}`, loading: 'lazy', decoding: 'async', width: '64', height: '64' }))
+          : el('div', { class: 'avatar', 'aria-hidden': 'true' }, initials(c.fullName)),
+        el('div', { class: 'person-info' }, el('h3', {}, c.fullName), c.position ? el('span', { class: 'person-role' }, c.position) : null,
+          c.phone ? el('a', { class: 'person-phone', href: telHref(c.phone) }, c.phoneDisplay || c.phone) : null,
+          c.email ? el('a', { class: 'small', href: `mailto:${c.email}` }, c.email) : null),
+        c.intro ? el('p', { class: 'person-intro' }, c.intro) : null,
+        c.phone || zalo ? el('div', { class: 'person-actions' },
+          c.phone ? el('a', { class: 'btn btn--sm btn--primary', href: telHref(c.phone), 'aria-label': `Gọi ${c.fullName}` }, icon('phone', 'ci ci--sm'), 'Gọi') : null,
+          zalo ? el('a', { class: 'btn btn--sm btn--zalo', href: zaloHref(zalo), target: '_blank', rel: 'noopener', 'aria-label': `Nhắn Zalo ${c.fullName}` }, 'Zalo') : null) : null);
+    })));
+  }
+
   function directory(group, list, kind) {
     return section(group, null, el('ul', { class: 'dir-list' }, list.map((i) => el('li', {},
       el('span', { class: 'dir-icon' }, icon(kind === 'EMAIL' ? 'mail' : 'phone')),
@@ -140,7 +158,10 @@
   }
 
   async function load() {
-    const [{ items }, meta] = await Promise.all([apiClient.get('/api/handbook/contacts'), hht.meta().catch(() => ({ config: {} }))]);
+    const [{ items }, meta, { cards }] = await Promise.all([
+      apiClient.get('/api/handbook/contacts'), hht.meta().catch(() => ({ config: {} })),
+      apiClient.get('/api/handbook/contact-cards').catch(() => ({ cards: [] })),
+    ]);
     const cfg = meta.config || {};
     // Tiêu đề + lời giới thiệu do Phòng Tuyển sinh/Admin sửa (Admin › Thông tin tuyển sinh › Liên hệ); để trống thì giữ chữ mặc định trong HTML.
     if (cfg.CONTACT_PAGE_TITLE?.trim()) { $('#contact-title').textContent = cfg.CONTACT_PAGE_TITLE.trim(); document.title = `${cfg.CONTACT_PAGE_TITLE.trim()} – Tuyển sinh HHT`; }
@@ -154,6 +175,7 @@
     const addr = of('ADDRESS').flatMap((t) => t.list);
     const submit = of('SUBMIT').flatMap((t) => t.list);
     if (addr.length || submit.length) blocks.push(addresses(addr, submit));
+    if (cards.length) blocks.push(team(cards));
     of('PEOPLE').forEach((t) => blocks.push(people(t.g, t.list)));
     const dirs = [...of('PHONES'), ...of('EMAIL')];
     if (dirs.length) blocks.push(el('div', { class: 'dir-grid' }, dirs.map((t) => directory(t.g, t.list, t.kind))));

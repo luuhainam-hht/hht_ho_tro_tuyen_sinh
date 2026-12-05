@@ -139,6 +139,13 @@ const MIGRATIONS = [
           UPDATE admission_items SET code = 'GT_' || id
            WHERE kind = 'DOC_CHECKLIST' AND (code IS NULL OR btrim(code) = '' OR code !~ '^[A-Z0-9_]{2,40}$');`,
   },
+  {
+    // Thẻ cán bộ tư vấn có ảnh (bảng contact_cards tạo trong schema.sql): nhật ký thao tác nhận loại đối tượng mới.
+    id: '2026-12-07-contact-cards-audit',
+    sql: `ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_target_type_check;
+          ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR',
+            'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD'));`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {
@@ -178,6 +185,29 @@ async function ensureInitialAdmin(c, logger) {
   logger.info(`[migrate] Đã tạo quản trị viên "${env.ADMIN_INITIAL_USERNAME}" (phải đổi mật khẩu lần đầu).`);
 }
 
+/**
+ * Chuyển nhóm liên hệ "Hotline tuyển sinh" (mỗi cô/thầy một dòng chữ) sang thẻ cán bộ tư vấn có ảnh.
+ * Chạy SAU seed (CSDL mới: seed vừa tạo các dòng này) và chỉ một lần; dòng cũ được ẩn (không xóa) để
+ * --refresh-seed không làm hiện trùng (seed refresh không đụng is_active).
+ */
+const CONTACT_CARDS_IMPORT_ID = 'contact-cards-import-v1';
+async function importContactCards(c, logger) {
+  const { rows: done } = await c.query('SELECT 1 FROM schema_migrations WHERE id = ?', [CONTACT_CARDS_IMPORT_ID]);
+  if (done.length) return;
+  const { rowCount } = await c.query(
+    `INSERT INTO contact_cards (full_name, phone, order_no)
+     SELECT left(btrim(title), 80),
+            CASE WHEN regexp_replace(split_part(detail, ';', 1), '[^0-9]', '', 'g') ~ '^0[0-9]{9}$'
+                 THEN regexp_replace(split_part(detail, ';', 1), '[^0-9]', '', 'g') END,
+            row_number() OVER (ORDER BY order_no, id)
+       FROM admission_items
+      WHERE kind = 'CONTACT' AND is_active AND lower(btrim(audience)) = 'hotline tuyển sinh' AND char_length(btrim(title)) >= 2`,
+  );
+  await c.query(`UPDATE admission_items SET is_active = FALSE WHERE kind = 'CONTACT' AND is_active AND lower(btrim(audience)) = 'hotline tuyển sinh'`);
+  await c.query('INSERT INTO schema_migrations (id) VALUES (?) ON CONFLICT DO NOTHING', [CONTACT_CARDS_IMPORT_ID]);
+  if (rowCount) logger.info(`[migrate] đã chuyển ${rowCount} cán bộ tư vấn sang thẻ liên hệ có ảnh`);
+}
+
 async function runMigrations(db, { logger = console, seed = true, refreshSeed = false } = {}) {
   await db.withTransaction(async (c) => {
     await c.query('SELECT pg_advisory_xact_lock(hashtext(?))', [MIGRATION_LOCK_KEY]);
@@ -191,6 +221,7 @@ async function runMigrations(db, { logger = console, seed = true, refreshSeed = 
       logger.info(`[migrate] áp dụng ${m.id}`);
     }
     if (seed) await seedAll(c, { refresh: refreshSeed });
+    await importContactCards(c, logger);
     await ensureInitialAdmin(c, logger);
   });
 }

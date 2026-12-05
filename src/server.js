@@ -22,6 +22,8 @@ const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const JSON_BODY_LIMIT = '64kb';
+const PHOTO_BODY_LIMIT = '900kb';
+const PHOTO_UPLOAD_PATH = /^\/api\/admin\/contact-cards\/(\d+|me)\/photo$/;
 const SHUTDOWN_TIMEOUT_MS = 8_000;
 const STATIC_MAX_AGE_MS = 60 * 60 * 1000;
 
@@ -44,6 +46,8 @@ function createApp(c) {
   app.use(originGuard(c.isOriginAllowed));
   app.use(cors({ origin: (o, cb) => cb(null, ALLOWED_ORIGINS.includes(o)), allowedHeaders: ['Content-Type', 'Authorization'], maxAge: 600 }));
   // rawBody: Messenger ký HMAC trên byte gốc của body.
+  // Ảnh thẻ cán bộ tư vấn (data URL đã thu nhỏ ở trình duyệt, ≤ 512 KB ảnh) cần body lớn hơn 64 KB: chỉ mở cho đúng 2 đường này.
+  app.use(PHOTO_UPLOAD_PATH, express.json({ limit: PHOTO_BODY_LIMIT }));
   app.use(express.json({ limit: JSON_BODY_LIMIT, verify: (req, _res, buf) => { if (req.originalUrl.startsWith('/api/messenger')) req.rawBody = buf; } }));
 
   app.use('/api/auth/login', limits.login);
@@ -59,6 +63,7 @@ function createApp(c) {
   app.use('/api/admin/kb', staff, require('./routes/adminKbRoutes')(deps));
   app.use('/api/admin/faq', staff, require('./routes/adminFaqRoutes')(deps));
   app.use('/api/admin/catalog', staff, require('./routes/adminMajorRoutes')(deps));
+  app.use('/api/admin/contact-cards', staff, require('./routes/adminContactCardRoutes')(deps));
   app.use('/api/admin/handoffs', staff, require('./routes/adminHandoffRoutes')(deps));
   app.use('/api/admin/analytics', staff, require('./routes/adminAnalyticsRoutes')(deps));
   app.use('/api/admin/appointments', staff, require('./routes/adminAppointmentRoutes')(deps));

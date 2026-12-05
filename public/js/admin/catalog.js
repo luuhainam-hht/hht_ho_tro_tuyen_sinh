@@ -431,6 +431,8 @@
           class: `btn btn--sm ${v.id === view ? 'btn--primary' : ''}`, role: 'tab', 'aria-selected': String(v.id === view), 'data-action': 'info-view', 'data-value': v.id,
         }, v.id === 'LEVELS' ? v.label : `${v.label} (${v.id === 'INFO' ? items.filter((i) => i.kind === 'LEVEL_INFO' || i.kind === 'SUPPORT_INFO').length : items.filter((i) => i.kind === v.id).length})`))),
         view === 'LEVELS' ? levelsView() : [
+          view === 'CONTACT' && admin.can('CONTACT_CARD_MANAGE') ? el('p', { class: 'scope-note' }, 'Ảnh, số gọi/Zalo của các cô/thầy tư vấn quản lý ở tab ',
+            el('button', { type: 'button', class: 'linklike', 'data-action': 'tab', 'data-tab': 'contact-cards' }, 'Đội ngũ tư vấn'), '. Gắn tài khoản để các cô/thầy tự cập nhật thẻ của mình.') : null,
           view === 'CONTACT' ? await contactPanel() : null,
           view === 'CONTACT' ? el('div', { class: 'note small mb-m' }, 'Trang Liên hệ tự trình bày theo tên nhóm: "Địa chỉ…" (thẻ cơ sở + chỉ đường), "Nơi nộp hồ sơ", "Hotline tuyển sinh" (thẻ cán bộ: Gọi/Zalo), "Hotline…", "Điện thoại bàn", "Email", "Website / MXH". Nhiều số/email trong một mục ngăn cách bằng dấu chấm phẩy (;). ',
             el('a', { href: '/lien-he.html', target: '_blank', rel: 'noopener' }, 'Xem trang Liên hệ ↗')) : null,

@@ -15,6 +15,8 @@
     LEVEL_CREATE: 'Thêm hệ tuyển sinh', LEVEL_UPDATE: 'Sửa hệ tuyển sinh', LEVEL_DELETE: 'Xóa hệ tuyển sinh',
     FEE_CREATE: 'Thêm khoản kinh phí', FEE_UPDATE: 'Sửa khoản kinh phí', FEE_DELETE: 'Xóa khoản kinh phí',
     RECOMMEND_QUESTION_CREATE: 'Thêm câu hỏi gợi ý ngành', RECOMMEND_QUESTION_UPDATE: 'Sửa câu hỏi gợi ý ngành', RECOMMEND_QUESTION_DELETE: 'Xóa câu hỏi gợi ý ngành',
+    CONTACT_CARD_CREATE: 'Thêm thẻ cán bộ tư vấn', CONTACT_CARD_UPDATE: 'Sửa thẻ cán bộ tư vấn', CONTACT_CARD_DELETE: 'Xóa thẻ cán bộ tư vấn',
+    CONTACT_CARD_PHOTO: 'Đổi ảnh cán bộ tư vấn', CONTACT_CARD_PHOTO_DELETE: 'Xóa ảnh cán bộ tư vấn', CONTACT_CARD_REORDER: 'Sắp xếp đội ngũ tư vấn',
     ADMISSION_ITEM_CREATE: 'Thêm mục tuyển sinh', ADMISSION_ITEM_UPDATE: 'Sửa mục tuyển sinh', ADMISSION_ITEM_DELETE: 'Xóa mục tuyển sinh',
     APPOINTMENT_CHECKED_IN: 'Check-in lịch hẹn', APPOINTMENT_COMPLETED: 'Tiếp nhận hồ sơ', APPOINTMENT_CANCELLED: 'Hủy lịch hẹn', APPOINTMENT_NO_SHOW: 'Đánh dấu vắng',
     APPOINTMENT_EXPORT: 'Xuất danh sách lịch hẹn', SLOT_UPDATE: 'Sửa khung giờ', HOLIDAY_SET: 'Đặt ngày nghỉ', HOLIDAY_REMOVE: 'Bỏ ngày nghỉ',
@@ -24,7 +26,7 @@
     KB_UPLOAD: 'Tải tài liệu', KB_PUBLISH: 'Công bố tài liệu', KB_ARCHIVE: 'Lưu trữ tài liệu', KB_REPROCESS: 'Xử lý lại tài liệu', KB_RELEARN: 'Học lại kho tri thức',
   };
   const TARGET = {
-    MAJOR: 'Ngành', ADMISSION_ITEM: 'Mục tuyển sinh', APPOINTMENT: 'Lịch hẹn', LEVEL: 'Hệ tuyển sinh', FEE: 'Kinh phí', RECOMMEND: 'Gợi ý ngành',
+    MAJOR: 'Ngành', ADMISSION_ITEM: 'Mục tuyển sinh', CONTACT_CARD: 'Thẻ cán bộ tư vấn', APPOINTMENT: 'Lịch hẹn', LEVEL: 'Hệ tuyển sinh', FEE: 'Kinh phí', RECOMMEND: 'Gợi ý ngành',
     FAQ: 'Hỏi đáp', HANDOFF: 'Câu hỏi chờ cán bộ', KB_DOCUMENT: 'Tài liệu', CONFIG: 'Tham số', STAFF: 'Tài khoản', SYSTEM: 'Hệ thống', AI: 'AI', AI_KEY: 'Khóa AI',
   };
   const FIELD = {

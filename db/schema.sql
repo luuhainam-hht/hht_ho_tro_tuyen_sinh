@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   action       TEXT NOT NULL,
   target_type  TEXT NOT NULL CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR', 'HANDOFF', 'CONFIG',
                                                     'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY',
-                                                    'LEVEL', 'FEE', 'RECOMMEND')),
+                                                    'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD')),
   target_id    TEXT,
   reason       TEXT,
   payload      JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -565,6 +565,36 @@ CREATE TABLE IF NOT EXISTS otp_requests (
 CREATE INDEX IF NOT EXISTS idx_otp_phone_created ON otp_requests (phone, created_at);
 
 -- ---------------------------------------------------------------------------
+-- Thẻ cán bộ tư vấn trên trang Liên hệ (ảnh, số gọi/Zalo, giới thiệu ngắn).
+-- Phòng Tuyển sinh quản lý mọi thẻ; thẻ gắn staff_id thì chính cán bộ đó tự sửa thẻ của mình.
+-- Ảnh để riêng bảng contact_card_photos (BYTEA, đã thu nhỏ ở trình duyệt ≤ 512 KB): không phụ thuộc
+-- ổ đĩa máy chủ (Render/Railway xóa ổ đĩa khi deploy lại) và sao lưu cùng CSDL.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS contact_cards (
+  id             BIGSERIAL PRIMARY KEY,
+  full_name      TEXT NOT NULL CHECK (char_length(full_name) BETWEEN 2 AND 80),   -- "Cô Thương", "Thầy Huấn"
+  position       TEXT NOT NULL DEFAULT 'Cán bộ tư vấn tuyển sinh' CHECK (char_length(position) <= 120),
+  phone          TEXT CHECK (phone IS NULL OR phone ~ '^0[0-9]{9}$'),
+  zalo_phone     TEXT CHECK (zalo_phone IS NULL OR zalo_phone ~ '^0[0-9]{9}$'),   -- NULL = dùng số gọi
+  email          TEXT CHECK (email IS NULL OR char_length(email) <= 254),
+  intro          TEXT NOT NULL DEFAULT '' CHECK (char_length(intro) <= 300),
+  staff_id       BIGINT UNIQUE REFERENCES staff (id) ON DELETE SET NULL,          -- tài khoản tự sửa thẻ
+  photo_version  TIMESTAMPTZ,                                                     -- NULL = chưa có ảnh
+  is_visible     BOOLEAN NOT NULL DEFAULT TRUE,
+  order_no       INT NOT NULL DEFAULT 0,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_contact_cards_order ON contact_cards (is_visible, order_no, id);
+
+CREATE TABLE IF NOT EXISTS contact_card_photos (
+  card_id     BIGINT PRIMARY KEY REFERENCES contact_cards (id) ON DELETE CASCADE,
+  mime        TEXT NOT NULL CHECK (mime IN ('image/jpeg', 'image/png', 'image/webp')),
+  data        BYTEA NOT NULL CHECK (octet_length(data) BETWEEN 100 AND 524288),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ---------------------------------------------------------------------------
 -- Phiên bản kho tri thức: đổi khi publish/archive tài liệu hoặc duyệt/sửa FAQ của năm hiện hành.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE VIEW v_kb_version AS
@@ -581,6 +611,7 @@ SELECT md5(
   || '|' || COALESCE((SELECT max(i.updated_at)::text || ':' || count(*)::text FROM admission_items i), '')
   || '|' || COALESCE((SELECT max(f.updated_at)::text || ':' || count(*)::text FROM enrollment_fee_items f), '')
   || '|' || COALESCE((SELECT max(l.updated_at)::text || ':' || count(*)::text FROM admission_levels l), '')
+  || '|' || COALESCE((SELECT max(cc.updated_at)::text || ':' || count(*)::text FROM contact_cards cc), '')   -- số cán bộ tư vấn trợ lý đọc
 ) AS kb_version;
 
 -- ---------------------------------------------------------------------------
@@ -591,7 +622,7 @@ DECLARE t TEXT;
 BEGIN
   FOREACH t IN ARRAY ARRAY['staff', 'system_configs', 'kb_documents', 'faq_entries', 'majors', 'major_programs', 'admission_items',
                            'handoff_requests', 'jobs', 'appointment_slots', 'appointments', 'ai_api_keys',
-                           'admission_levels', 'enrollment_fee_items', 'recommend_questions']
+                           'admission_levels', 'enrollment_fee_items', 'recommend_questions', 'contact_cards']
   LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_%1$s_updated_at ON %1$I', t);
     EXECUTE format('CREATE TRIGGER trg_%1$s_updated_at BEFORE UPDATE ON %1$I

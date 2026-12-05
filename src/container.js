@@ -29,6 +29,7 @@ const { createKbService } = require('./services/kbService');
 const { createFaqService } = require('./services/faqService');
 const { createHandoffService } = require('./services/handoffService');
 const { createHandbookService } = require('./services/handbookService');
+const { createContactCardService } = require('./services/contactCardService');
 const { createRecommendService } = require('./services/recommendService');
 const { createAnalyticsService } = require('./services/analyticsService');
 const { createMaintenanceService } = require('./services/maintenanceService');
@@ -98,6 +99,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   const feeService = createFeeService({ db, configService, broadcast });
   const otpService = createOtpService({ db, configService, logger, ...(fetchImpl ? { fetchImpl } : {}) });
   const handbookService = createHandbookService({ db, configService, feeService, quotaService });
+  const contactCardService = createContactCardService({ db, broadcast });
   const analyticsService = createAnalyticsService({ db, configService, llm, logger });
   const maintenanceService = createMaintenanceService({ db, configService, classifier });
   const appointmentService = createAppointmentService({ db, configService, broadcast, quotaService, otpService });
@@ -147,7 +149,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
 
   return {
     env, db, logger, isOriginAllowed, wsHub, broadcast, pgBus, configService, llm, aiMeter, aiKeyService, authService, staffService, classifier, faqMatcher, retriever, liveKnowledge,
-    answerService, ingestService, kbService, faqService, handoffService, handbookService, recommendService, analyticsService,
+    answerService, ingestService, kbService, faqService, handoffService, handbookService, contactCardService, recommendService, analyticsService,
     maintenanceService, appointmentService, messengerService, levelService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, onBusEvent, refreshMajors,
     pgBusState: () => ({ connected: pgBus.isConnected() }),
   };
