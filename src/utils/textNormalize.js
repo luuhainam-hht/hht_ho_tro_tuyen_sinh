@@ -10,6 +10,10 @@ const ACCENTED_STOPWORDS = new Set((
   + 'nào được bị em anh chị mình tôi cháu con ai sao thế vậy như rồi đã đang sẽ hỏi xin ở tại về '
   + 'trong nếu ad admin bạn trường ạ vâng dạ ok'
 ).split(/\s+/));
+// Từ để hỏi (dạng có dấu chính xác): có ở hầu hết câu hỏi nên không giúp phân biệt nội dung khi khớp FAQ,
+// còn làm "Trường có bao nhiêu khoa?" khớp nhầm "…tuyển bao nhiêu chỉ tiêu?". Chỉ bỏ khi khớp FAQ (questionWords: false);
+// tìm đoạn tài liệu vẫn giữ để không làm lỏng ngưỡng "có căn cứ".
+const QUESTION_WORDS = new Set(['bao', 'nhiêu', 'mấy', 'gồm']);
 const UNACCENTED_STOPWORDS = new Set('khong nhung duoc minh toi oi nhe voi cua la gi nao vay roi dang ban truong ad admin ok'.split(' '));
 
 function strip(s) {
@@ -25,17 +29,17 @@ function normalizeVi(text) {
 }
 
 /** Từ khóa (đã bỏ hư từ), dạng không dấu. Giữ số ("9", "12") vì "hệ 9+", "lớp 12" mang nghĩa. */
-function keywords(text) {
+function keywords(text, { questionWords = true } = {}) {
   const raw = String(text ?? '').normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
   return raw
-    .filter((t) => !ACCENTED_STOPWORDS.has(t))
+    .filter((t) => !ACCENTED_STOPWORDS.has(t) && (questionWords || !QUESTION_WORDS.has(t)))
     .map((t) => strip(t))
     .filter((t) => t && !UNACCENTED_STOPWORDS.has(t));
 }
 
 /** Đặc trưng = từ đơn + cặp từ liền nhau ("hoc_phi") để phân biệt "học phí" với "phí học"… */
-function features(text) {
-  const tokens = keywords(text);
+function features(text, opts) {
+  const tokens = keywords(text, opts);
   const set = new Set(tokens);
   for (let i = 0; i + 1 < tokens.length; i += 1) set.add(`${tokens[i]}_${tokens[i + 1]}`);
   return set;

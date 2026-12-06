@@ -1,0 +1,142 @@
+'use strict';
+/**
+ * Giám sát sức khỏe hệ thống khi chạy thật (mùa tuyển sinh):
+ *   - check(): CSDL (độ trễ), AI (tỉ lệ lỗi 15 phút gần nhất, hết hạn mức/khóa), hàng đợi việc nền (lỗi 24h, kẹt).
+ *     Dùng cho /api/health/deep và trang giám sát ngoài (UptimeRobot…).
+ *   - alertTick(): chạy trong scheduler (mỗi phút, tự giãn 5 phút/lần). Khi trạng thái chuyển sang xấu, hoặc vẫn xấu
+ *     sau ALERT_REPEAT_MINUTES, gửi cảnh báo qua webhook (Google Chat / Discord / Slack) và/hoặc Telegram;
+ *     khi hồi phục gửi tin "đã ổn định". Không cấu hình kênh nào thì chỉ ghi log.
+ * Tự giám sát không phát hiện được lúc máy chủ tắt hẳn -> cần thêm 1 trang kiểm tra bên ngoài
+ * (xem docs/GIAM-SAT-HE-THONG.md và scripts/uptime-check.js).
+ */
+
+const CHECK_EVERY_MS = 5 * 60_000;
+const AI_WINDOW_MIN = 15;
+const AI_MIN_CALLS = 3;           // ít hơn số lượt này thì chưa kết luận tỉ lệ lỗi
+const AI_ERROR_RATE_WARN = 0.5;
+const DB_SLOW_MS = 1500;
+const JOB_STUCK_MIN = 30;
+const LEVEL = { ok: 0, warn: 1, down: 2 };
+
+function createHealthMonitor({ db, llm, env = {}, fetchImpl = globalThis.fetch, logger = console, now = () => Date.now() }) {
+  const startedAt = now();
+  let lastRun = 0;
+  let lastStatus = 'ok';
+  let lastAlertAt = 0;
+
+  async function checkDb() {
+    const t = now();
+    try {
+      await db.query('SELECT 1');
+      const latencyMs = now() - t;
+      return { ok: latencyMs < DB_SLOW_MS, latencyMs, ...(latencyMs >= DB_SLOW_MS ? { problem: `CSDL phản hồi chậm (${latencyMs} ms)` } : {}) };
+    } catch (err) {
+      logger.warn('[health] CSDL lỗi:', err.message); // chi tiết chỉ ghi log, không lộ ra /api/health/deep
+      return { ok: false, down: true, problem: 'Không kết nối được cơ sở dữ liệu' };
+    }
+  }
+
+  async function checkAi() {
+    const configured = Boolean(llm?.available?.());
+    if (!configured) return { ok: true, configured, note: 'Chưa có khóa AI – trợ lý trả lời bằng Hỏi đáp + trích dẫn văn bản' };
+    try {
+      const { rows } = await db.query(
+        `SELECT COUNT(*)::int AS calls, COUNT(*) FILTER (WHERE NOT ok)::int AS errors,
+                (ARRAY_AGG(error_kind ORDER BY created_at DESC) FILTER (WHERE NOT ok))[1] AS last_error
+           FROM ai_calls WHERE created_at > now() - make_interval(mins => ?) AND task <> 'TEST'`, [AI_WINDOW_MIN]);
+      const { calls, errors, last_error: lastError } = rows[0];
+      const errorRate = calls ? errors / calls : 0;
+      const bad = calls >= AI_MIN_CALLS && errorRate >= AI_ERROR_RATE_WARN;
+      return {
+        ok: !bad, configured, windowMinutes: AI_WINDOW_MIN, calls, errors, errorRate: Math.round(errorRate * 100) / 100, lastError: lastError || null,
+        ...(bad ? { problem: `AI lỗi ${errors}/${calls} lượt trong ${AI_WINDOW_MIN} phút (lỗi gần nhất: ${describeAiError(lastError)})` } : {}),
+      };
+    } catch (err) {
+      logger.warn('[health] đọc thống kê AI lỗi:', err.message);
+      return { ok: true, configured, note: 'Không đọc được thống kê AI' };
+    }
+  }
+
+  async function checkJobs() {
+    try {
+      const { rows } = await db.query(
+        `SELECT COUNT(*) FILTER (WHERE status = 'FAILED' AND updated_at > now() - interval '24 hours')::int AS failed24h,
+                COUNT(*) FILTER (WHERE status = 'RUNNING' AND locked_at < now() - make_interval(mins => ?))::int AS stuck
+           FROM jobs`, [JOB_STUCK_MIN]);
+      const { failed24h, stuck } = rows[0];
+      const problems = [];
+      if (failed24h) problems.push(`${failed24h} việc nền lỗi trong 24 giờ`);
+      if (stuck) problems.push(`${stuck} việc nền chạy quá ${JOB_STUCK_MIN} phút`);
+      return { ok: !problems.length, failed24h, stuck, ...(problems.length ? { problem: problems.join(', ') } : {}) };
+    } catch (err) {
+      logger.warn('[health] đọc hàng đợi lỗi:', err.message);
+      return { ok: true, note: 'Không đọc được hàng đợi việc nền' };
+    }
+  }
+
+  async function check() {
+    const dbRes = await checkDb();
+    const [ai, jobs] = dbRes.down ? [{ ok: true, note: 'bỏ qua vì CSDL lỗi' }, { ok: true, note: 'bỏ qua vì CSDL lỗi' }] : await Promise.all([checkAi(), checkJobs()]);
+    const checks = { db: dbRes, ai, jobs };
+    const problems = Object.values(checks).filter((c) => c.problem).map((c) => c.problem);
+    const status = dbRes.down ? 'down' : problems.length ? 'warn' : 'ok';
+    return { status, problems, checks, uptimeSeconds: Math.round((now() - startedAt) / 1000), checkedAt: new Date(now()).toISOString() };
+  }
+
+  function channels() {
+    const list = [];
+    if (env.ALERT_WEBHOOK_URL) list.push('webhook');
+    if (env.ALERT_TELEGRAM_BOT_TOKEN && env.ALERT_TELEGRAM_CHAT_ID) list.push('telegram');
+    return list;
+  }
+
+  async function send(text) {
+    const jobs = [];
+    if (env.ALERT_WEBHOOK_URL) {
+      // "text": Google Chat / Slack; "content": Discord. Gửi cả hai cho dùng được nhiều nơi.
+      jobs.push(fetchImpl(env.ALERT_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, content: text.slice(0, 1900) }), signal: AbortSignal.timeout(8000) }));
+    }
+    if (env.ALERT_TELEGRAM_BOT_TOKEN && env.ALERT_TELEGRAM_CHAT_ID) {
+      jobs.push(fetchImpl(`https://api.telegram.org/bot${env.ALERT_TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: env.ALERT_TELEGRAM_CHAT_ID, text }), signal: AbortSignal.timeout(8000) }));
+    }
+    const results = await Promise.allSettled(jobs);
+    results.filter((r) => r.status === 'rejected' || (r.value && !r.value.ok)).forEach((r) => logger.warn('[health] gửi cảnh báo lỗi:', r.reason?.message || r.value?.status));
+    return results.length;
+  }
+
+  function format(result, recovered) {
+    const site = env.PUBLIC_BASE_URL || 'HHT Tuyển sinh';
+    const time = new Date(now()).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    if (recovered) return `✅ ${site}: hệ thống đã hoạt động bình thường trở lại (${time}).`;
+    const head = result.status === 'down' ? '🔴 SỰ CỐ' : '🟡 CẢNH BÁO';
+    return `${head} – ${site} (${time})\n- ${result.problems.join('\n- ')}`;
+  }
+
+  /** Gọi mỗi lượt scheduler (60s); tự giãn để chỉ kiểm tra 5 phút/lần. */
+  async function alertTick({ force = false } = {}) {
+    if (!force && now() - lastRun < CHECK_EVERY_MS) return null;
+    lastRun = now();
+    const result = await check();
+    const repeatMs = Math.max(15, Number(env.ALERT_REPEAT_MINUTES) || 60) * 60_000;
+    const worse = LEVEL[result.status] > LEVEL[lastStatus];
+    const stillBad = result.status !== 'ok' && now() - lastAlertAt >= repeatMs;
+    const recovered = result.status === 'ok' && lastStatus !== 'ok';
+    let sent = 0;
+    if (worse || stillBad || recovered) {
+      const text = format(result, recovered);
+      if (result.status !== 'ok') logger.warn(`[health] ${text.replace(/\n/g, ' ')}`);
+      sent = await send(text);
+      lastAlertAt = result.status === 'ok' ? 0 : now();
+    }
+    lastStatus = result.status;
+    return { ...result, alerted: sent > 0 };
+  }
+
+  return { check, alertTick, channels };
+}
+
+function describeAiError(kind) {
+  return ({ RATE_LIMIT: 'hết hạn mức / gọi quá nhanh', AUTH: 'khóa API sai hoặc hết hạn', NO_KEY: 'hết khóa dùng được', BAD_REQUEST: 'yêu cầu không hợp lệ (sai tên model?)', SERVER: 'máy chủ AI lỗi', TIMEOUT: 'quá thời gian chờ', NETWORK: 'lỗi mạng' })[kind] || kind || 'không rõ';
+}
+
+module.exports = { createHealthMonitor };

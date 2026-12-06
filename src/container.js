@@ -24,6 +24,7 @@ const { createSecurityGuard } = require('./services/securityGuard');
 const { createGroqClient } = require('./services/ai/groqClient');
 const { createMindtekClient } = require('./services/ai/mindtekClient');
 const { createAiUsageMeter } = require('./services/ai/aiUsageMeter');
+const { createHealthMonitor } = require('./services/healthMonitor');
 const { createIngestService } = require('./services/rag/ingestService');
 const { createKbService } = require('./services/kbService');
 const { createFaqService } = require('./services/faqService');
@@ -131,10 +132,12 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
       APPOINTMENT_NO_SHOW: () => appointmentService.markNoShows(),
     },
   });
+  const healthMonitor = createHealthMonitor({ db, llm, env, logger });
   const scheduler = createScheduler({
     db, logger,
     tasks: {
       purgeSessions: () => authService.purgeExpiredSessions(),
+      healthAlert: () => healthMonitor.alertTick(), // tự giãn 5 phút/lần; gửi cảnh báo khi có sự cố
       refreshMajors: () => (Date.now() - majorsCache.at > 5 * 60_000 ? refreshMajors() : null),
     },
   });
@@ -150,7 +153,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   return {
     env, db, logger, isOriginAllowed, wsHub, broadcast, pgBus, configService, llm, aiMeter, aiKeyService, authService, staffService, classifier, faqMatcher, retriever, liveKnowledge,
     answerService, ingestService, kbService, faqService, handoffService, handbookService, contactCardService, recommendService, analyticsService,
-    maintenanceService, appointmentService, messengerService, levelService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, onBusEvent, refreshMajors,
+    maintenanceService, appointmentService, messengerService, levelService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, healthMonitor, onBusEvent, refreshMajors,
     pgBusState: () => ({ connected: pgBus.isConnected() }),
   };
 }

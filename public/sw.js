@@ -1,8 +1,8 @@
 /**
  * Service Worker: vỏ ứng dụng chạy được khi rớt mạng. KHÔNG cache /api (dữ liệu tuyển sinh phải mới,
- * thông tin cá nhân không lưu trên máy dùng chung). Tăng CACHE_VERSION mỗi lần đổi file tĩnh.
+ * thông tin cá nhân không lưu trên máy dùng chung). Tăng CACHE_VERSION mỗi lần đổi file tĩnh (CSS/JS đã tự gắn mã băm nội dung qua ?v=, xem src/middleware/staticAssets.js).
  */
-const CACHE_VERSION = 'hht-ts-v21';
+const CACHE_VERSION = 'hht-ts-v22';
 const PRECACHE = [
   '/', '/index.html', '/nganh.html', '/nganh-chi-tiet.html', '/ho-so.html', '/dat-lich.html', '/hen.html', '/lich-tuyen-sinh.html',
   '/huong-dan-dang-ky.html', '/cam-nang.html', '/goi-y-nganh.html', '/lien-he.html', '/nguon-du-lieu.html', '/thanh-vien.html', '/chat.html', '/offline.html', '/404.html',

@@ -1,0 +1,85 @@
+# Giám sát hệ thống và cảnh báo sự cố
+
+Tài liệu cho người vận hành HHT Tuyển sinh trong mùa tuyển sinh. Mục tiêu là biết ngay khi trang bị sập, cơ sở dữ liệu lỗi hoặc AI hết hạn mức, không phải chờ thí sinh báo.
+
+## 1. Hệ thống có 2 lớp giám sát
+
+| Lớp | Phát hiện được | Không phát hiện được |
+|---|---|---|
+| **Tự giám sát** (trong máy chủ, 5 phút/lần) | CSDL lỗi hoặc chậm, AI lỗi nhiều (hết hạn mức, khóa sai), việc nền lỗi/kẹt | Máy chủ tắt hẳn, mất mạng, hết tiền hosting |
+| **Giám sát ngoài** (UptimeRobot hoặc máy khác) | Mọi trường hợp không vào được trang | Lỗi AI (trang vẫn chạy) |
+
+Nên bật **cả hai**.
+
+## 2. Bật cảnh báo từ máy chủ
+
+Thêm vào `.env` (hoặc biến môi trường trên Render), rồi khởi động lại máy chủ. Chọn một hoặc cả hai kênh.
+
+**Google Chat / Discord / Slack**: tạo webhook cho phòng chat của nhóm vận hành và dán địa chỉ vào:
+
+```
+ALERT_WEBHOOK_URL=https://chat.googleapis.com/v1/spaces/.../messages?key=...&token=...
+```
+
+**Telegram**:
+1. Nhắn `@BotFather` lệnh `/newbot` và làm theo hướng dẫn để lấy token.
+2. Thêm bot vào nhóm vận hành (hoặc nhắn riêng cho bot), rồi lấy chat id qua `@userinfobot`. Id của nhóm thường bắt đầu bằng `-100`.
+
+```
+ALERT_TELEGRAM_BOT_TOKEN=123456:ABC...
+ALERT_TELEGRAM_CHAT_ID=-1001234567890
+ALERT_REPEAT_MINUTES=60      # còn lỗi thì nhắc lại sau 60 phút (tối thiểu 15)
+```
+
+Tin cảnh báo có dạng:
+
+```
+🟡 CẢNH BÁO – https://tuyensinh.hht.edu.vn (14:05 6/12/2026)
+- AI lỗi 8/10 lượt trong 15 phút (lỗi gần nhất: hết hạn mức / gọi quá nhanh)
+```
+
+Khi hết lỗi, hệ thống gửi thêm tin "✅ … đã hoạt động bình thường trở lại".
+
+**Ngưỡng cảnh báo** (trong `src/services/healthMonitor.js`):
+- 🔴 **Sự cố**: không kết nối được cơ sở dữ liệu.
+- 🟡 **Cảnh báo**: một trong các trường hợp sau.
+  - CSDL phản hồi chậm hơn 1,5 giây.
+  - AI lỗi từ 50% số lượt trở lên trong 15 phút (tính khi có ít nhất 3 lượt).
+  - Có việc nền lỗi trong 24 giờ, hoặc việc nền chạy quá 30 phút.
+
+## 3. Bật giám sát ngoài với UptimeRobot (miễn phí)
+
+1. Đăng ký tài khoản tại uptimerobot.com, bấm **New monitor**.
+2. Monitor type chọn **HTTP(s)**. URL là `https://<địa chỉ trang>/api/health/deep`. Interval: 5 minutes.
+3. Mục **Alert contacts**: thêm email, hoặc Telegram/Slack nếu muốn.
+4. Lưu lại.
+
+`/api/health/deep` trả mã **503** khi CSDL hỏng và **200** trong các trường hợp còn lại, nên UptimeRobot chỉ báo khi trang thật sự không dùng được. Lỗi phía AI do lớp tự giám sát báo.
+
+## 4. Kiểm tra bằng script (máy Windows khác máy chủ)
+
+```bat
+node scripts\uptime-check.js https://tuyensinh.hht.edu.vn
+node scripts\uptime-check.js https://tuyensinh.hht.edu.vn --alert
+```
+
+Thêm `--alert` thì script gửi cảnh báo qua `ALERT_*` trong `.env` khi có lỗi. Mã thoát của script: `0` bình thường, `1` cảnh báo, `2` sự cố.
+
+Để chạy định kỳ bằng **Task Scheduler** của Windows:
+1. Mở Task Scheduler, chọn **Create Basic Task**, đặt tên "Kiểm tra trang tuyển sinh".
+2. Trigger chọn **Daily**. Sau khi tạo xong, mở Properties › Triggers và chọn **Repeat task every 5 minutes**.
+3. Action chọn **Start a program**.
+   - Program: `node`
+   - Arguments: `scripts\uptime-check.js https://tuyensinh.hht.edu.vn --alert`
+   - Start in: thư mục dự án
+
+## 5. Xem nhanh tình trạng
+
+Mở `https://<địa chỉ trang>/api/health/deep`, kết quả có dạng:
+
+```json
+{"status":"ok","problems":[],"dbLatencyMs":3,"llm":{"configured":true,"calls15m":42,"errors15m":1},
+ "jobs":{"failed24h":0,"stuck":0},"alertChannels":["telegram"],"uptimeSeconds":86400}
+```
+
+`alertChannels` rỗng nghĩa là chưa cấu hình kênh cảnh báo nào.

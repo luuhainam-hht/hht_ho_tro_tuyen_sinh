@@ -119,11 +119,24 @@ Chỉ tài khoản **Quản trị hệ thống** thấy hai mục này.
 - Chính sách: độ dài mật khẩu tối thiểu, thời hạn phiên đăng nhập, số lần nhập sai trước khi khóa, thời gian tạm khóa.
 - Mọi cán bộ tự đổi mật khẩu bằng nút "Đổi mật khẩu" ở góc trên.
 
+## Nâng cấp hiệu năng, giám sát, đánh giá AI (12/2026)
+
+| Hạng mục | Ở đâu | Ghi chú |
+|---|---|---|
+| Chống giật trang (CLS ≈ 0) | `public/css/app.css` (cuối file), `public/js/common.js` | Đầu trang vẽ ngay khi tải, giữ chỗ cho phần tải sau, phông dự phòng chỉnh cỡ khớp Be Vietnam Pro, preload phông chữ đậm. |
+| Nén gzip/brotli | `src/server.js` (`compression`) | CSS 66 KB → ~13 KB qua mạng. |
+| Nén gọn CSS/JS + tự gắn phiên bản | `src/middleware/staticAssets.js` | esbuild nén trong bộ nhớ (không sửa file gốc). Mọi `?v=…` trong HTML tự thay bằng mã băm nội dung → **không cần tăng tay `?v=`**; CSS/JS đúng mã băm được trình duyệt giữ 1 năm, HTML luôn hỏi lại. Phông chữ cache 1 năm, ảnh 1 ngày. |
+| Vá thư viện | `package.json` › `overrides` | `uuid`, `glob` (đi kèm `exceljs`) → `npm audit` 0 lỗ hổng. Không chạy `npm audit fix --force` (sẽ hạ `exceljs` xuống bản cũ). |
+| Giám sát + cảnh báo sự cố | `src/services/healthMonitor.js`, `/api/health/deep`, `scripts/uptime-check.js` | Máy chủ tự kiểm tra 5 phút/lần, gửi cảnh báo qua Google Chat/Discord/Slack hoặc Telegram. Xem `docs/GIAM-SAT-HE-THONG.md`. |
+| Khớp Hỏi đáp chính xác hơn | `src/services/faqMatcher.js` | Bỏ từ để hỏi ("bao nhiêu", "mấy", "gồm") khi so FAQ; điểm = cosine + độ phủ từ khóa có trọng số IDF. Bộ đánh giá: 88,4% → 93,0% (chế độ không AI). |
+| Bộ đánh giá trợ lý | `scripts/eval-rag.js`, `test/eval/golden.jsonl` (49 câu, 10 chủ đề) | Xuất báo cáo Markdown + CSV, chia theo chủ đề/nguồn trả lời. Xem `docs/DANH-GIA-TRO-LY-AI.md`. |
+
 ## Kiểm thử
 
 ```bash
-TEST_DATABASE_URL=postgres://…/hht_test npm test   # 117 test: unit + tích hợp với PostgreSQL thật (CSDL tên phải có chữ "test")
-npm run eval:rag                                # đánh giá trợ lý theo test/eval/golden.jsonl (CSV + tóm tắt)
+TEST_DATABASE_URL=postgres://…/hht_test npm test   # 133 test: unit + tích hợp với PostgreSQL thật (CSDL tên phải có chữ "test")
+npm run eval:rag -- --label "Có AI"              # đánh giá trợ lý theo test/eval/golden.jsonl (báo cáo .md + .csv)
+npm run check:uptime -- https://địa-chỉ-trang     # kiểm tra trang từ bên ngoài (mã thoát 0/1/2)
 npm run report -- 2027-01-01 2027-04-30         # xuất số liệu thử nghiệm ra Excel cho báo cáo tổng kết
 ```
 

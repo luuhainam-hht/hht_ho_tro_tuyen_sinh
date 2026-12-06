@@ -90,6 +90,11 @@ module.exports = Object.freeze({
   ADMIN_INITIAL_USERNAME: process.env.ADMIN_INITIAL_USERNAME || 'admin',
   ADMIN_INITIAL_PASSWORD: process.env.ADMIN_INITIAL_PASSWORD || '',
   SEED_SAMPLE_STAFF: process.env.SEED_SAMPLE_STAFF === 'true',
+  // Cảnh báo sự cố (để trống = chỉ ghi log). Webhook: Google Chat / Discord / Slack. Telegram: bot token + chat id.
+  ALERT_WEBHOOK_URL: process.env.ALERT_WEBHOOK_URL || '',
+  ALERT_TELEGRAM_BOT_TOKEN: process.env.ALERT_TELEGRAM_BOT_TOKEN || '',
+  ALERT_TELEGRAM_CHAT_ID: process.env.ALERT_TELEGRAM_CHAT_ID || '',
+  ALERT_REPEAT_MINUTES: int('ALERT_REPEAT_MINUTES', 60),
   assertProductionSecrets,
   productionSecretProblems,
 });

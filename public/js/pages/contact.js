@@ -131,10 +131,15 @@
     return section(group, null, el('dl', { class: 'spec' }, list.flatMap((i) => [el('dt', {}, i.title), el('dd', {}, parts(i.detail).map((v, idx) => [idx ? '; ' : '', valueNode(v)]))])));
   }
 
+  function emailNodes(addr) {
+    const at = addr.indexOf('@');
+    return at > 0 ? [addr.slice(0, at + 1), el('wbr'), addr.slice(at + 1)] : addr;
+  }
   function quick(cfg) {
     const items = [
       cfg.HOTLINE && { icon: 'phone', label: 'Hotline tuyển sinh', value: cfg.HOTLINE.split(/[;,]/)[0].trim(), href: telHref(cfg.HOTLINE.split(/[;,]/)[0]), cls: 'quick--primary' },
-      cfg.ADMISSION_EMAIL && { icon: 'mail', label: 'Email tuyển sinh', value: cfg.ADMISSION_EMAIL, href: `mailto:${cfg.ADMISSION_EMAIL}` },
+      // Email dài: chiếm cả hàng trên điện thoại và chỉ xuống dòng ngay sau dấu @ (không cắt giữa tên miền).
+      cfg.ADMISSION_EMAIL && { icon: 'mail', label: 'Email tuyển sinh', value: emailNodes(cfg.ADMISSION_EMAIL), href: `mailto:${cfg.ADMISSION_EMAIL}`, cls: 'quick--wide' },
       cfg.FANPAGE_URL && { icon: 'chat', label: 'Nhắn tin Fanpage', value: 'Facebook tuyển sinh', href: cfg.FANPAGE_URL, ext: true },
       cfg.ZALO_OA_URL && { icon: 'chat', label: 'Zalo tuyển sinh', value: 'Zalo Official Account', href: cfg.ZALO_OA_URL, ext: true },
       { icon: 'calendar', label: 'Nộp hồ sơ trực tiếp', value: 'Đặt lịch hẹn', href: '/dat-lich.html' },

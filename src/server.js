@@ -11,6 +11,7 @@ const path = require('node:path');
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
+const compression = require('compression');
 
 const { createContainer } = require('./container');
 const { runMigrations } = require('./migrations/runMigrations');
@@ -19,6 +20,7 @@ const originGuard = require('./middleware/originGuard');
 const { requireAuth } = require('./middleware/auth');
 const { createRateLimits } = require('./middleware/rateLimits');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
+const { createStaticAssets } = require('./middleware/staticAssets');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const JSON_BODY_LIMIT = '64kb';
@@ -26,6 +28,8 @@ const PHOTO_BODY_LIMIT = '900kb';
 const PHOTO_UPLOAD_PATH = /^\/api\/admin\/contact-cards\/(\d+|me)\/photo$/;
 const SHUTDOWN_TIMEOUT_MS = 8_000;
 const STATIC_MAX_AGE_MS = 60 * 60 * 1000;
+const FONT_CACHE = 'public, max-age=31536000, immutable'; // tên file phông không bao giờ đổi nội dung
+const IMAGE_CACHE = 'public, max-age=86400'; // ảnh/logo: 1 ngày, sau đó hỏi lại bằng ETag
 
 function createApp(c) {
   const app = express();
@@ -43,6 +47,8 @@ function createApp(c) {
     // Mặc định helmet đặt X-Frame-Options: SAMEORIGIN -> chặn nhúng widget; CSP frame-ancestors đã kiểm soát thay.
     frameguard: false,
   }));
+  // gzip/brotli cho HTML, CSS, JS, JSON (CSS 66 KB -> khoảng 13 KB qua mạng). Bỏ qua phản hồi nhỏ hơn 1 KB.
+  app.use(compression({ threshold: 1024 }));
   app.use(originGuard(c.isOriginAllowed));
   app.use(cors({ origin: (o, cb) => cb(null, ALLOWED_ORIGINS.includes(o)), allowedHeaders: ['Content-Type', 'Authorization'], maxAge: 600 }));
   // rawBody: Messenger ký HMAC trên byte gốc của body.
@@ -74,12 +80,17 @@ function createApp(c) {
   app.use('/api/admin/recommend', staff, require('./routes/adminRecommendRoutes')(deps));
   app.use('/api', require('./routes/publicRoutes')(deps)); // mount trần: luôn SAU CÙNG
 
+  const assets = c.staticAssets || createStaticAssets(PUBLIC_DIR, { production: c.env.NODE_ENV === 'production', logger: c.logger });
+  if (c.env.NODE_ENV === 'production') assets.warmUp();
+  app.use(assets.middleware); // HTML/CSS/JS: nén gọn + tự gắn mã phiên bản + cache 1 năm
   app.use(express.static(PUBLIC_DIR, {
     extensions: ['html'],
     maxAge: STATIC_MAX_AGE_MS,
     setHeaders(res, filePath) {
-      // HTML + sw.js luôn kiểm tra bản mới, nếu không người dùng kẹt bản cũ sau khi deploy.
+      // sw.js + manifest luôn kiểm tra bản mới, nếu không người dùng kẹt bản cũ sau khi deploy.
       if (/\.(html|webmanifest)$/.test(filePath) || filePath.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
+      else if (filePath.endsWith('.woff2')) res.setHeader('Cache-Control', FONT_CACHE);
+      else if (/\.(png|jpe?g|webp|svg|ico|gif)$/i.test(filePath)) res.setHeader('Cache-Control', IMAGE_CACHE);
     },
   }));
   app.use(notFound);

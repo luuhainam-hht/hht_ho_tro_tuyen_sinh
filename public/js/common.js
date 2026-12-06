@@ -137,6 +137,7 @@
         el('a', { class: 'btn btn--tag btn--sm', href: '/dat-lich.html' }, 'Đặt lịch nộp hồ sơ'))));
   }
 
+  // Tiêu đề chân trang dùng h2 (không phải h3) để thứ tự tiêu đề không nhảy cấp trên trang chỉ có h1.
   async function renderFooter() {
     const slot = $('[data-layout="footer"]');
     if (!slot) return;
@@ -152,15 +153,15 @@
       el('div', { class: 'footer-grid' },
         el('div', {},
           el('img', { class: 'footer-logo footer-logo--full', src: '/img/logo-hht-full.png', alt: 'HHT – Trường Cao đẳng Công nghệ cao Hà Nội', width: '432', height: '64' }),
-          el('h3', {}, cfg.SCHOOL_NAME || 'Trường Cao đẳng Công nghệ cao Hà Nội'),
+          el('h2', {}, cfg.SCHOOL_NAME || 'Trường Cao đẳng Công nghệ cao Hà Nội'),
           el('p', {}, 'Trung tâm Tuyển sinh & Giải quyết việc làm: tầng 1 nhà A, Cơ sở 1, Phố Nhuệ Giang, Phường Xuân Phương, TP. Hà Nội.'),
           el('p', {}, 'Hotline: ', el('a', { href: `tel:${(cfg.HOTLINE || '').replace(/\s/g, '')}` }, cfg.HOTLINE || ''), ' · Email: ', el('a', { href: `mailto:${cfg.ADMISSION_EMAIL || ''}` }, cfg.ADMISSION_EMAIL || ''))),
-        el('div', {}, el('h3', {}, 'Thí sinh'), el('ul', {},
+        el('div', {}, el('h2', {}, 'Thí sinh'), el('ul', {},
           el('li', {}, el('a', { href: '/nganh.html' }, 'Tra cứu ngành học')),
           el('li', {}, el('a', { href: '/ho-so.html' }, 'Danh mục hồ sơ cần nộp')),
           el('li', {}, el('a', { href: '/huong-dan-dang-ky.html' }, 'Hướng dẫn đăng ký trực tuyến')),
           el('li', {}, el('a', { href: '/hen.html' }, 'Tra cứu lịch hẹn')))),
-        el('div', {}, el('h3', {}, 'Kênh chính thức'), el('ul', {},
+        el('div', {}, el('h2', {}, 'Kênh chính thức'), el('ul', {},
           el('li', {}, el('a', { href: 'https://hht.edu.vn', rel: 'noopener', target: '_blank' }, 'Website hht.edu.vn')),
           el('li', {}, el('a', { href: cfg.OFFICIAL_REGISTER_URL || '#', rel: 'noopener', target: '_blank' }, 'Đăng ký xét tuyển trực tuyến')),
           el('li', {}, el('a', { href: cfg.FANPAGE_URL || '#', rel: 'noopener', target: '_blank' }, 'Trang Facebook tuyển sinh')),
@@ -225,11 +226,11 @@
     'print'() { window.print(); },
   });
 
-  document.addEventListener('DOMContentLoaded', () => {
-    renderHeader();
-    renderFooter();
-    mountChatLauncher();
-  });
+  // Script nằm cuối <body> nên khung đầu trang đã có trong DOM: vẽ ngay, không đợi DOMContentLoaded,
+  // để trình duyệt không kịp vẽ trang thiếu đầu trang rồi đẩy nội dung xuống (giật trang – CLS).
+  function mountLayout() { renderHeader(); renderFooter(); mountChatLauncher(); }
+  if (document.querySelector('[data-layout="header"]') || document.readyState !== 'loading') mountLayout();
+  else document.addEventListener('DOMContentLoaded', mountLayout);
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
