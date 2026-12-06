@@ -40,6 +40,14 @@ function parseArgs(argv) {
     else if (argv[i] === '--out') out.out = argv[++i] || null;
     else if (!out.file) out.file = argv[i];
   }
+  // PowerShell + "npm run eval:rag -- --label X" làm mất "--": npm nuốt "--label" (npm_config_label=true)
+  // và "X" bị coi là tên file. Đối số không phải file .jsonl có thật thì hiểu là nhãn.
+  if (out.file && !/\.jsonl?$/i.test(out.file) && !fs.existsSync(out.file)) {
+    out.label = out.label || out.file;
+    out.file = null;
+  }
+  const envLabel = process.env.npm_config_label;
+  if (!out.label && envLabel && envLabel !== 'true') out.label = envLabel;
   return out;
 }
 
