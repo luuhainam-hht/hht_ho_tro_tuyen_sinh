@@ -6,7 +6,7 @@ Tài liệu cho người vận hành HHT Tuyển sinh trong mùa tuyển sinh. M
 
 | Lớp | Phát hiện được | Không phát hiện được |
 |---|---|---|
-| **Tự giám sát** (trong máy chủ, 5 phút/lần) | CSDL lỗi hoặc chậm, AI lỗi nhiều (hết hạn mức, khóa sai), việc nền lỗi/kẹt | Máy chủ tắt hẳn, mất mạng, hết tiền hosting |
+| **Tự giám sát** (trong máy chủ, kiểm tra mỗi phút; lỗi 500 báo ngay khi xảy ra) | CSDL lỗi hoặc chậm, AI lỗi nhiều (hết hạn mức, khóa sai), việc nền lỗi/kẹt | Máy chủ tắt hẳn, mất mạng, hết tiền hosting |
 | **Giám sát ngoài** (UptimeRobot hoặc máy khác) | Mọi trường hợp không vào được trang | Lỗi AI (trang vẫn chạy) |
 
 Nên bật **cả hai**.
@@ -39,6 +39,12 @@ Tin cảnh báo có dạng:
 ```
 
 Khi hết lỗi, hệ thống gửi thêm tin "✅ … đã hoạt động bình thường trở lại".
+
+**Nhịp thông báo Telegram** (chi tiết ở `docs/BAO-MAT.md` mục 4):
+- **Có lỗi → gửi ngay**, không chờ: lỗi 500 (kèm đường dẫn + mã lỗi), CSDL/AI hỏng, cảnh báo bảo mật. Cùng một lỗi chỉ báo lại sau 10 phút.
+- **Không lỗi → báo cáo 30 phút/lần** "🟢 hoạt động bình thường" kèm thống kê. Không nhận được báo cáo nghĩa là máy chủ đã ngừng → kiểm tra ngay.
+
+Bot dùng chung token này để gửi mã xác nhận đăng nhập cho cán bộ. Bot nhận tin (nút bấm, liên kết) chỉ ở bản production; máy thử nghiệm cần thì đặt `TELEGRAM_POLLING=true` và tạm dừng bản Render.
 
 **Ngưỡng cảnh báo** (trong `src/services/healthMonitor.js`):
 - 🔴 **Sự cố**: không kết nối được cơ sở dữ liệu.

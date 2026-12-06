@@ -42,11 +42,13 @@ async function createStaff(db, username, role, { mustChange = false, faculty = n
   return Number(rows[0].id);
 }
 
-async function createTestContext({ llmTransport, groqTransport, mindtekTransport } = {}) {
+async function createTestContext({ llmTransport, groqTransport, mindtekTransport, telegramBot } = {}) {
   const db = createDb(createPool(process.env.DATABASE_URL), { logger: silent });
   await resetDatabase(db);
-  const c = createContainer({ db, logger: silent, llmTransport, groqTransport, mindtekTransport });
+  const c = createContainer({ db, logger: silent, llmTransport, groqTransport, mindtekTransport, telegramBot });
   await c.configService.loadAll();
+  // Kiểm thử chức năng chung không bắt buộc xác nhận Telegram; test/two-factor.db.test.js bật lại để kiểm tra riêng.
+  await c.configService.update('TWO_FACTOR_REQUIRED', 'NONE', { actorId: null, ip: null });
   await c.refreshMajors();
   const app = createApp(c);
   const server = http.createServer(app);

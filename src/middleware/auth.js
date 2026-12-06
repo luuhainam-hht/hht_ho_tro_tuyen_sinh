@@ -15,6 +15,8 @@ function requireAuth(authService, { allowPasswordChangePending = false } = {}) {
       if (!user) throw new HttpError(401, 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
       // Tài khoản mới/được đặt lại mật khẩu: bắt đổi mật khẩu trước khi dùng chức năng khác.
       if (user.mustChangePassword && !allowPasswordChangePending) throw new HttpError(403, 'Bạn cần đổi mật khẩu trước khi tiếp tục', 'MUST_CHANGE_PASSWORD');
+      // Nhóm bắt buộc xác thực 2 lớp (TWO_FACTOR_REQUIRED) chưa bật: chỉ dùng được màn hình cài đặt 2 lớp.
+      if (user.mustSetupTwoFactor && !allowPasswordChangePending) throw new HttpError(403, 'Bạn cần bật xác thực 2 lớp trước khi tiếp tục', 'MUST_SETUP_2FA');
       req.user = user;
       req.authToken = token;
       next();

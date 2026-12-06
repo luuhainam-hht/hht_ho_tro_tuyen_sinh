@@ -1,8 +1,10 @@
 'use strict';
 const { updateWhitelisted } = require('../utils/sqlUpdate');
 
-const PUBLIC_COLUMNS = 'id, username, full_name, email, role, faculty, is_active, must_change_password, locked_until, failed_login_attempts, last_login_at, password_changed_at, created_at, updated_at';
-const UPDATABLE = new Set(['full_name', 'email', 'role', 'faculty', 'is_active', 'password_hash', 'must_change_password', 'failed_login_attempts', 'locked_until', 'last_login_at', 'password_changed_at']);
+const PUBLIC_COLUMNS = 'id, username, full_name, email, role, faculty, is_active, must_change_password, locked_until, failed_login_attempts, last_login_at, password_changed_at, totp_enabled, telegram_chat_id IS NOT NULL AS telegram_linked, telegram_username, created_at, updated_at';
+const UPDATABLE = new Set(['full_name', 'email', 'role', 'faculty', 'is_active', 'password_hash', 'must_change_password', 'failed_login_attempts', 'locked_until', 'last_login_at', 'password_changed_at',
+  'totp_secret', 'totp_pending_secret', 'totp_enabled', 'totp_recovery_hashes', 'totp_last_step',
+  'telegram_chat_id', 'telegram_username', 'telegram_linked_at']);
 
 const findByUsername = async (c, username) => (await c.query('SELECT * FROM staff WHERE username = ?', [username])).rows[0] || null;
 const findById = async (c, id) => (await c.query(`SELECT ${PUBLIC_COLUMNS} FROM staff WHERE id = ?`, [id])).rows[0] || null;

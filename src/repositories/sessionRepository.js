@@ -9,15 +9,26 @@ async function insert(c, { tokenHash, staffId, role, ttlSeconds, ip, userAgent }
 }
 
 /** Phiên còn hạn + tài khoản còn hoạt động. Vai trò lấy từ bảng staff (đổi vai trò có hiệu lực ngay). */
-async function touchValid(c, tokenHash) {
+/** idleSeconds: bỏ máy quá lâu (không gọi API) thì phiên hết hiệu lực dù chưa tới expires_at. */
+async function touchValid(c, tokenHash, idleSeconds = null) {
   const { rows } = await c.query(
     `UPDATE staff_sessions s SET last_seen_at = now()
        FROM staff u
       WHERE s.token_hash = ? AND s.expires_at > now() AND u.id = s.staff_id AND u.is_active
-      RETURNING u.id, u.username, u.full_name, u.role, u.faculty, u.must_change_password, s.expires_at`,
-    [tokenHash],
+        AND (?::int IS NULL OR s.last_seen_at > now() - make_interval(secs => ?::int))
+      RETURNING u.id, u.username, u.full_name, u.role, u.faculty, u.must_change_password, u.totp_enabled, (u.telegram_chat_id IS NOT NULL) AS telegram_linked, s.expires_at`,
+    [tokenHash, idleSeconds, idleSeconds],
   );
   return rows[0] || null;
+}
+
+/** Đã từng đăng nhập thành công từ IP này trong 90 ngày chưa (để báo "đăng nhập từ IP mới"). */
+async function seenIp(c, staffId, ip) {
+  const { rows } = await c.query(
+    `SELECT 1 FROM audit_logs WHERE actor_id = ? AND action = 'LOGIN_SUCCESS' AND ip = ? AND created_at > now() - interval '90 days' LIMIT 1`,
+    [staffId, ip],
+  );
+  return rows.length > 0;
 }
 
 const remove = (c, tokenHash) => c.query('DELETE FROM staff_sessions WHERE token_hash = ?', [tokenHash]);
@@ -25,4 +36,4 @@ const removeAllForStaff = (c, staffId, exceptHash = null) =>
   c.query('DELETE FROM staff_sessions WHERE staff_id = ? AND token_hash IS DISTINCT FROM ?', [staffId, exceptHash]);
 const removeExpired = async (c) => (await c.query('DELETE FROM staff_sessions WHERE expires_at <= now()')).rowCount;
 
-module.exports = { insert, touchValid, remove, removeAllForStaff, removeExpired };
+module.exports = { insert, touchValid, seenIp, remove, removeAllForStaff, removeExpired };

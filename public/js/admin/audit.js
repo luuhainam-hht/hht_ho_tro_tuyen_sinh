@@ -6,7 +6,9 @@
 (function () {
   'use strict';
   const ACTION = {
-    CONFIG_UPDATE: 'Sửa tham số', ALERT_TEST: 'Gửi thử cảnh báo', STAFF_CREATE: 'Tạo tài khoản', STAFF_UPDATE: 'Sửa tài khoản', STAFF_DELETE: 'Xóa tài khoản', STAFF_RESET_PASSWORD: 'Cấp mật khẩu tạm',
+    CONFIG_UPDATE: 'Sửa tham số', ALERT_TEST: 'Gửi thử cảnh báo', LOGIN_SUCCESS: 'Đăng nhập', LOGIN_FAILED: 'Đăng nhập sai', LOGIN_LOCKED: 'Bị khóa do đăng nhập sai',
+    TWOFA_ENABLE: 'Bật xác thực 2 lớp', TWOFA_DISABLE: 'Tắt xác thực 2 lớp', TWOFA_RECOVERY_REGENERATE: 'Tạo lại mã dự phòng', STAFF_RESET_2FA: 'Gỡ liên kết Telegram', TELEGRAM_LINK: 'Liên kết Telegram', TELEGRAM_UNLINK: 'Hủy liên kết Telegram', LOGIN_DENIED: 'Chặn đăng nhập từ Telegram', DEVICES_FORGET: 'Quên máy đã nhớ',
+    CHAT_SECRET_PROBE: 'Dò bí mật qua khung chat', ANALYTICS_EXPORT: 'Xuất báo cáo Excel', AUDIT_EXPORT: 'Xuất nhật ký thao tác', KB_PUBLISHED: 'Công bố tài liệu', KB_ARCHIVED: 'Lưu trữ tài liệu', KB_READY: 'Đưa tài liệu về chờ duyệt', STAFF_CREATE: 'Tạo tài khoản', STAFF_UPDATE: 'Sửa tài khoản', STAFF_DELETE: 'Xóa tài khoản', STAFF_RESET_PASSWORD: 'Cấp mật khẩu tạm',
     STAFF_SET_PASSWORD: 'Đặt mật khẩu', STAFF_UNLOCK: 'Gỡ tạm khóa', STAFF_LOGOUT_ALL: 'Đăng xuất mọi thiết bị', PASSWORD_CHANGE: 'Tự đổi mật khẩu',
     STAFF_EXPORT: 'Xuất danh sách tài khoản', STAFF_EXPORT_PASSWORDS: 'Xuất mật khẩu tạm',
     AI_KEY_ADD: 'Thêm khóa AI', AI_KEY_UPDATE: 'Sửa khóa AI', AI_KEY_DELETE: 'Xóa khóa AI', AI_CACHE_CLEAR: 'Xóa bộ nhớ đệm AI',

@@ -121,6 +121,22 @@ function createStaffService({ db, configService = null }) {
     });
   }
 
+  /** Gỡ liên kết Telegram (cán bộ mất điện thoại/tài khoản Telegram): đăng xuất mọi thiết bị, quên máy đã nhớ; lần sau liên kết lại. */
+  async function resetTwoFactor(id, { actor, ip }) {
+    return db.withTransaction(async (c) => {
+      const u = await staffRepository.findByIdForUpdate(c, id);
+      if (!u) throw new HttpError(404, 'Không tìm thấy tài khoản');
+      await staffRepository.update(c, id, {
+        totp_secret: null, totp_pending_secret: null, totp_enabled: false, totp_recovery_hashes: [], totp_last_step: null,
+        telegram_chat_id: null, telegram_username: null, telegram_linked_at: null,
+      });
+      await sessionRepository.removeAllForStaff(c, id);
+      await c.query('DELETE FROM trusted_devices WHERE staff_id = ?', [id]);
+      await auditRepository.insert(c, { actorId: actor.id, action: 'STAFF_RESET_2FA', targetType: 'STAFF', targetId: id, payload: { username: u.username }, ip });
+      return { ok: true };
+    });
+  }
+
   /**
    * Xuất tài khoản cán bộ ra Excel.
    *  - mode LIST: danh sách tài khoản, KHÔNG có mật khẩu. Mật khẩu chỉ lưu dạng băm bcrypt (một chiều):
@@ -213,7 +229,7 @@ function createStaffService({ db, configService = null }) {
     });
   }
 
-  return { create, update, remove, resetPassword, setPassword, unlock, logoutAll, exportWorkbook, list: () => staffRepository.list(db) };
+  return { create, update, remove, resetPassword, setPassword, unlock, logoutAll, resetTwoFactor, exportWorkbook, list: () => staffRepository.list(db) };
 }
 
 module.exports = { createStaffService, temporaryPassword, assertStrongPassword };

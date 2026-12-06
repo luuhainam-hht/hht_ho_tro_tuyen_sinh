@@ -21,6 +21,7 @@ const { requireAuth } = require('./middleware/auth');
 const { createRateLimits } = require('./middleware/rateLimits');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 const { createStaticAssets } = require('./middleware/staticAssets');
+const { permissionsPolicy, noStoreSensitive, adminIpGuard } = require('./middleware/securityExtras');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const JSON_BODY_LIMIT = '64kb';
@@ -47,6 +48,9 @@ function createApp(c) {
     // Mặc định helmet đặt X-Frame-Options: SAMEORIGIN -> chặn nhúng widget; CSP frame-ancestors đã kiểm soát thay.
     frameguard: false,
   }));
+  app.use(permissionsPolicy);
+  app.use(noStoreSensitive);
+  app.use(adminIpGuard(c.env.ADMIN_IP_ALLOWLIST, c.logger));
   // gzip/brotli cho HTML, CSS, JS, JSON (CSS 66 KB -> khoảng 13 KB qua mạng). Bỏ qua phản hồi nhỏ hơn 1 KB.
   app.use(compression({ threshold: 1024 }));
   app.use(originGuard(c.isOriginAllowed));
@@ -94,7 +98,7 @@ function createApp(c) {
     },
   }));
   app.use(notFound);
-  app.use(errorHandler(c.logger));
+  app.use(errorHandler(c.logger, { onServerError: c.healthMonitor ? (err, req) => c.healthMonitor.reportError(err, { method: req.method, path: req.originalUrl }) : null }));
   return app;
 }
 
@@ -120,6 +124,17 @@ async function start() {
   c.wsHub.attach(server);
   await new Promise((r) => server.listen(env.PORT, r));
   logger.info(`[boot] HHT Tuyển sinh AI chạy tại cổng ${env.PORT} (instance ${env.INSTANCE_ID})`);
+  // Lỗi chưa được bắt ở đâu (promise bị từ chối, lỗi trong việc nền…) -> ghi log + báo Telegram ngay.
+  process.on('unhandledRejection', (reason) => {
+    logger.error('[process] promise bị từ chối chưa xử lý:', reason);
+    c.healthMonitor.reportError(reason, { source: 'Lỗi chưa xử lý (unhandledRejection)' });
+  });
+  c.telegramBot.start({ onStart: c.authService.handleTelegramStart, onCallback: c.authService.handleTelegramCallback });
+  // Báo máy chủ (khởi động lại) qua Telegram: khởi động bất thường lúc nửa đêm là dấu hiệu cần kiểm tra.
+  if (env.NODE_ENV === 'production' && c.healthMonitor.channels().length) {
+    const time = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    c.healthMonitor.notify(`🟢 ${env.PUBLIC_BASE_URL || 'HHT Tuyển sinh'}: máy chủ vừa khởi động (${time}, bản ${env.INSTANCE_ID}). 2 lớp bắt buộc: ${c.configService.get('TWO_FACTOR_REQUIRED')}.`).catch(() => {});
+  }
 
   let stopping = false;
   async function shutdown(signal) {
@@ -128,6 +143,7 @@ async function start() {
     logger.info(`[shutdown] nhận ${signal}, dừng nhận kết nối mới…`);
     setTimeout(() => { logger.error('[shutdown] quá thời gian, buộc thoát'); process.exit(1); }, SHUTDOWN_TIMEOUT_MS).unref();
     try {
+      c.telegramBot.stop();
       await c.scheduler.stop();
       await c.jobRunner.stop();
       await c.wsHub.close();

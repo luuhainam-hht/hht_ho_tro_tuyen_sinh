@@ -4,7 +4,8 @@
  */
 (function () {
   'use strict';
-  const SECURITY_KEYS = ['PASSWORD_MIN_LENGTH', 'SESSION_TTL_HOURS', 'LOGIN_MAX_FAILED_ATTEMPTS', 'LOGIN_LOCK_MINUTES'];
+  const SECURITY_KEYS = ['TWO_FACTOR_REQUIRED', 'PASSWORD_MIN_LENGTH', 'SESSION_TTL_HOURS', 'SESSION_IDLE_MINUTES', 'LOGIN_MAX_FAILED_ATTEMPTS', 'LOGIN_LOCK_MINUTES',
+    'NOTIFY_CHANGES_ENABLED', 'NOTIFY_DIGEST_MINUTES', 'NOTIFY_LOGINS', 'NOTIFY_CONTENT_CHANGES'];
   /** Bảng có menu thả xuống: không cắt menu ở màn hình rộng (màn hẹp vẫn cuộn ngang). */
   const withMenus = (t) => { t.classList.add('table-wrap--menus'); return t; };
   const isLocked = (u) => u.locked_until && new Date(u.locked_until) > new Date();
@@ -14,6 +15,7 @@
     if (!u.is_active) out.push(el('span', { class: 'badge badge--stop' }, 'Đã khóa tài khoản'));
     else if (isLocked(u)) out.push(el('span', { class: 'badge badge--wait' }, `Tạm khóa đến ${admin.dt(u.locked_until)}`));
     else out.push(el('span', { class: 'badge badge--go' }, 'Hoạt động'));
+    out.push(el('div', { class: 'small' }, u.telegram_linked ? el('span', { class: 'badge badge--go', title: u.telegram_username || '' }, 'Telegram ✓') : el('span', { class: 'badge' }, 'Chưa liên kết Telegram')));
     if (u.must_change_password) out.push(el('div', { class: 'small muted' }, 'Chưa đổi mật khẩu được cấp'));
     else if (u.failed_login_attempts) out.push(el('div', { class: 'small muted' }, `Nhập sai ${u.failed_login_attempts} lần gần đây`));
     // Khóa / mở khóa ngay tại cột Trạng thái (không phải mở menu Thao tác).
@@ -39,6 +41,7 @@
             item('staff-reset', 'Cấp mật khẩu tạm ngẫu nhiên'),
             isLocked(u) ? item('staff-unlock', 'Gỡ tạm khóa đăng nhập') : null,
             item('staff-logout-all', 'Đăng xuất khỏi mọi thiết bị'),
+            u.telegram_linked ? item('staff-reset-2fa', 'Gỡ liên kết Telegram (mất điện thoại)…', { class: 'danger' }) : null,
             el('hr'),
             item('staff-toggle', u.is_active ? 'Khóa tài khoản' : 'Mở khóa tài khoản', { class: u.is_active ? 'danger' : null, 'data-active': String(u.is_active) }),
             item('staff-delete', 'Xóa (đóng) tài khoản…', { class: 'danger' }),
@@ -117,8 +120,8 @@
             el('td', {}, actionsMenu(u, self)));
         }))),
         el('section', { class: 'panel settings mt-m' },
-          el('h3', { class: 'mb-0' }, 'Chính sách mật khẩu và đăng nhập'),
-          el('p', { class: 'hint' }, 'Áp dụng cho mọi tài khoản cán bộ. Độ dài mật khẩu mới chỉ áp dụng khi đặt hoặc đổi mật khẩu; thời hạn phiên áp dụng từ lần đăng nhập tiếp theo.'),
+          el('h3', { class: 'mb-0' }, 'Chính sách bảo mật đăng nhập và thông báo'),
+          el('p', { class: 'hint' }, 'Áp dụng cho mọi tài khoản cán bộ. Độ dài mật khẩu mới chỉ áp dụng khi đặt hoặc đổi mật khẩu; thời hạn phiên áp dụng từ lần đăng nhập tiếp theo. Bắt buộc xác nhận qua Telegram có hiệu lực ngay: tài khoản thuộc nhóm chưa liên kết sẽ được yêu cầu liên kết. Thông báo gửi về kênh cảnh báo (Telegram) đã cấu hình.'),
           el('form', { class: 'settings-form', 'data-action': 'staff-policy-save' },
             SECURITY_KEYS.filter((k) => byKey.has(k)).map((k) => admin.configField(byKey.get(k))),
             el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary', type: 'submit' }, 'Lưu chính sách')))));
@@ -209,6 +212,10 @@
     },
     async 'staff-unlock'(b) {
       try { await apiClient.post(`/api/admin/staff/${b.dataset.id}/unlock`, {}); toast(`${b.dataset.name} đăng nhập lại được ngay`, 'ok'); admin.reload(); } catch (e) { toast(e.message, 'error'); }
+    },
+    async 'staff-reset-2fa'(b) {
+      if (!(await confirmDialog(`Gỡ liên kết Telegram của ${b.dataset.name}? Chỉ làm khi cán bộ mất điện thoại/tài khoản Telegram và hết mã dự phòng, sau khi đã xác minh đúng người. Tài khoản bị đăng xuất mọi thiết bị, quên các máy đã nhớ; lần đăng nhập sau phải liên kết lại. Thao tác được báo về Telegram.`, { okText: 'Gỡ liên kết' }))) return;
+      try { await apiClient.post(`/api/admin/staff/${b.dataset.id}/reset-2fa`, {}); toast('Đã gỡ liên kết Telegram', 'ok'); admin.reload(); } catch (e) { toast(e.message, 'error'); }
     },
     async 'staff-logout-all'(b) {
       if (!(await confirmDialog(`Đăng xuất ${b.dataset.name} khỏi mọi thiết bị? Dùng khi nghi lộ mật khẩu hoặc quên đăng xuất ở máy dùng chung.`, { okText: 'Đăng xuất' }))) return;

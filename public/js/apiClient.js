@@ -43,7 +43,13 @@
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        const hadToken = Boolean(getToken());
         if (res.status === 401) setToken(null);
+        // Trang quản trị nghe sự kiện này: phiên hết hạn (bỏ máy lâu) -> về màn hình đăng nhập;
+        // bị yêu cầu bật xác thực 2 lớp giữa chừng -> mở màn hình cài đặt.
+        if ((res.status === 401 && hadToken) || data.code === 'MUST_SETUP_2FA') {
+          try { window.dispatchEvent(new CustomEvent('hht:auth', { detail: { status: res.status, code: data.code || null } })); } catch { /* trình duyệt cũ */ }
+        }
         const err = new Error(data.error || `Lỗi ${res.status}`);
         err.status = res.status;
         err.code = data.code;

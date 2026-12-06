@@ -66,6 +66,7 @@ module.exports = function adminAuditRoutes({ db }) {
   r.get('/export', ah(async (req, res) => {
     const { filter } = filterOf(req);
     const { items } = await auditRepository.search(db, filter, { limit: 20000, offset: 0 });
+    await auditRepository.insert(db, { actorId: req.user.id, action: 'AUDIT_EXPORT', targetType: 'SYSTEM', targetId: 'audit', payload: { from: filter.from || null, to: filter.to || null, rows: items.length }, ip: req.ip });
     const head = ['Thời gian', 'Người thao tác', 'Tài khoản', 'Thao tác', 'Loại đối tượng', 'Đối tượng', 'Lý do', 'Chi tiết', 'IP'];
     const lines = [head, ...items.map((a) => [vnDateTime(a.created_at), a.actor_name || 'Hệ thống', a.actor_username || '', a.action, a.target_type, a.target_id || '',
       a.reason || '', JSON.stringify(a.payload || {}), a.ip || ''])].map((row) => row.map(csvCell).join(','));

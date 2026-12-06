@@ -53,6 +53,7 @@ module.exports = function adminStaffRoutes({ staffService }) {
   }))));
   r.delete('/:id', ah(async (req, res) => res.json(await staffService.remove(v.idParam(req.params), { actor: req.user, ip: req.ip }))));
   r.post('/:id/unlock', ah(async (req, res) => res.json(await staffService.unlock(v.idParam(req.params), { actor: req.user, ip: req.ip }))));
+  r.post('/:id/reset-2fa', ah(async (req, res) => res.json(await staffService.resetTwoFactor(v.idParam(req.params), { actor: req.user, ip: req.ip }))));
   r.post('/:id/logout-all', ah(async (req, res) => res.json(await staffService.logoutAll(v.idParam(req.params), { actor: req.user, ip: req.ip }))));
   return r;
 };

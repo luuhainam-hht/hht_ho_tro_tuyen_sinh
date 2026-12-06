@@ -129,12 +129,15 @@ Chỉ tài khoản **Quản trị hệ thống** thấy hai mục này.
 | Vá thư viện | `package.json` › `overrides` | `uuid`, `glob` (đi kèm `exceljs`) → `npm audit` 0 lỗ hổng. Không chạy `npm audit fix --force` (sẽ hạ `exceljs` xuống bản cũ). |
 | Giám sát + cảnh báo sự cố | `src/services/healthMonitor.js`, `/api/health/deep`, `scripts/uptime-check.js` | Máy chủ tự kiểm tra 5 phút/lần, gửi cảnh báo qua Google Chat/Discord/Slack hoặc Telegram. Xem `docs/GIAM-SAT-HE-THONG.md`. |
 | Khớp Hỏi đáp chính xác hơn | `src/services/faqMatcher.js` | Bỏ từ để hỏi ("bao nhiêu", "mấy", "gồm") khi so FAQ; điểm = cosine + độ phủ từ khóa có trọng số IDF. Bộ đánh giá: 88,4% → 93,0% (chế độ không AI). |
+| **Xác nhận đăng nhập qua Telegram** | Đăng nhập quản trị; *Bảo mật tài khoản*; *Tài khoản cán bộ › Chính sách* | Máy lạ → bot gửi mã 6 số + nút *Đúng là tôi / Không phải tôi* vào Telegram riêng của cán bộ; ghi nhớ máy 30 ngày; 8 mã dự phòng; bắt buộc theo nhóm (`TWO_FACTOR_REQUIRED`, mặc định Quản trị). Xem `docs/BAO-MAT.md`. |
+| **Thông báo Telegram** | `src/services/changeNotifier.js`, `healthMonitor.js` | Lỗi hệ thống + cảnh báo bảo mật (đăng nhập sai/khóa/bị chặn/IP mới, tài khoản, khóa AI, tham số, xuất dữ liệu, dò bí mật) **gửi ngay**; báo cáo tình trạng + thống kê **30 phút/lần**. |
+| Phiên & IP | `SESSION_IDLE_MINUTES`, `ADMIN_IP_ALLOWLIST` | Tự đăng xuất khi bỏ máy; tùy chọn chỉ cho vào quản trị từ IP của trường. |
 | Bộ đánh giá trợ lý | `scripts/eval-rag.js`, `test/eval/golden.jsonl` (49 câu, 10 chủ đề) | Xuất báo cáo Markdown + CSV, chia theo chủ đề/nguồn trả lời. Xem `docs/DANH-GIA-TRO-LY-AI.md`. |
 
 ## Kiểm thử
 
 ```bash
-TEST_DATABASE_URL=postgres://…/hht_test npm test   # 133 test: unit + tích hợp với PostgreSQL thật (CSDL tên phải có chữ "test")
+TEST_DATABASE_URL=postgres://…/hht_test npm test   # 158 test: unit + tích hợp với PostgreSQL thật (CSDL tên phải có chữ "test")
 npm run eval:rag -- --label "Có AI"              # đánh giá trợ lý theo test/eval/golden.jsonl (báo cáo .md + .csv)
 npm run check:uptime -- https://địa-chỉ-trang     # kiểm tra trang từ bên ngoài (mã thoát 0/1/2)
 npm run report -- 2027-01-01 2027-04-30         # xuất số liệu thử nghiệm ra Excel cho báo cáo tổng kết

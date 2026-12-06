@@ -11,6 +11,7 @@ const { HttpError } = require('../utils/httpError');
 const { sha256 } = require('../utils/crypto');
 const { NOW } = require('../utils/sqlUpdate');
 const { mimeFromName, SUPPORTED_MIME } = require('./rag/extractor');
+const { contentMatches } = require('../utils/fileSniff');
 const kbDocumentRepository = require('../repositories/kbDocumentRepository');
 const auditRepository = require('../repositories/auditRepository');
 const jobRepository = require('../repositories/jobRepository');
@@ -23,6 +24,7 @@ function createKbService({ db, configService, broadcast, uploadDir }) {
     if (file.size > MAX_UPLOAD_BYTES) throw new HttpError(413, 'Tệp vượt quá 20 MB');
     const mime = mimeFromName(file.originalname);
     if (!mime || !SUPPORTED_MIME.has(mime)) throw new HttpError(400, 'Chỉ hỗ trợ tệp PDF, DOCX, XLSX, CSV, TXT, MD hoặc ảnh JPG/PNG/WEBP');
+    if (!contentMatches(mime, file.buffer)) throw new HttpError(400, 'Nội dung tệp không đúng định dạng theo đuôi tên (tệp hỏng hoặc bị đổi đuôi)');
     const hash = sha256(file.buffer);
     const dup = await kbDocumentRepository.findBySha(db, hash);
     if (dup) throw new HttpError(409, `Tài liệu này đã được tải lên trước đó: "${dup.title}" (${dup.status})`);

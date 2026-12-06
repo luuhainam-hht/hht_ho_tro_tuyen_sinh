@@ -146,6 +146,38 @@ const MIGRATIONS = [
           ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR',
             'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD'));`,
   },
+  {
+    // Xác thực 2 lớp (TOTP) cho cán bộ + con trỏ thông báo thay đổi qua Telegram.
+    id: '2026-12-06-security-2fa-notify',
+    sql: `ALTER TABLE staff ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+          ALTER TABLE staff ADD COLUMN IF NOT EXISTS totp_pending_secret TEXT;
+          ALTER TABLE staff ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+          ALTER TABLE staff ADD COLUMN IF NOT EXISTS totp_recovery_hashes TEXT[] NOT NULL DEFAULT '{}';
+          ALTER TABLE staff ADD COLUMN IF NOT EXISTS totp_last_step BIGINT;
+          CREATE TABLE IF NOT EXISTS notify_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+          CREATE INDEX IF NOT EXISTS idx_audit_logs_action_time ON audit_logs (action, created_at);`,
+  },
+  {
+    // Xác nhận đăng nhập qua Telegram (thay mã Authenticator): liên kết Telegram từng cán bộ, phiên xác nhận, máy đã nhớ.
+    id: '2026-12-06-telegram-login',
+    sql: `ALTER TABLE staff ADD COLUMN IF NOT EXISTS telegram_chat_id BIGINT;
+          ALTER TABLE staff ADD COLUMN IF NOT EXISTS telegram_username TEXT;
+          ALTER TABLE staff ADD COLUMN IF NOT EXISTS telegram_linked_at TIMESTAMPTZ;
+          CREATE TABLE IF NOT EXISTS telegram_link_codes (
+            code_hash TEXT PRIMARY KEY, staff_id BIGINT NOT NULL REFERENCES staff (id) ON DELETE CASCADE,
+            expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+          CREATE TABLE IF NOT EXISTS login_challenges (
+            id UUID PRIMARY KEY, staff_id BIGINT NOT NULL REFERENCES staff (id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'DENIED', 'USED')),
+            attempts INT NOT NULL DEFAULT 0, remember BOOLEAN NOT NULL DEFAULT FALSE, ip TEXT, user_agent TEXT,
+            telegram_message_id BIGINT, expires_at TIMESTAMPTZ NOT NULL, decided_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+          CREATE INDEX IF NOT EXISTS idx_login_challenges_staff ON login_challenges (staff_id, created_at);
+          CREATE TABLE IF NOT EXISTS trusted_devices (
+            id BIGSERIAL PRIMARY KEY, staff_id BIGINT NOT NULL REFERENCES staff (id) ON DELETE CASCADE,
+            token_hash TEXT NOT NULL UNIQUE, label TEXT, ip TEXT, expires_at TIMESTAMPTZ NOT NULL,
+            last_used_at TIMESTAMPTZ NOT NULL DEFAULT now(), created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+          CREATE INDEX IF NOT EXISTS idx_trusted_devices_staff ON trusted_devices (staff_id);`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {

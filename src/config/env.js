@@ -91,6 +91,11 @@ module.exports = Object.freeze({
   ADMIN_INITIAL_PASSWORD: process.env.ADMIN_INITIAL_PASSWORD || '',
   SEED_SAMPLE_STAFF: process.env.SEED_SAMPLE_STAFF === 'true',
   // Cảnh báo sự cố (để trống = chỉ ghi log). Webhook: Google Chat / Discord / Slack. Telegram: bot token + chat id.
+  // Tùy chọn: chỉ các IP/dải IP này vào được trang quản trị (vd "113.190.0.0/16, 14.160.1.2"). Trống = không giới hạn.
+  ADMIN_IP_ALLOWLIST: process.env.ADMIN_IP_ALLOWLIST || '',
+  // Bot nhận tin (liên kết Telegram, nút duyệt đăng nhập): mặc định chỉ bật ở production. "true" để thử ở máy cá nhân.
+  TELEGRAM_POLLING: process.env.TELEGRAM_POLLING || '',
+  TELEGRAM_BOT_USERNAME: process.env.TELEGRAM_BOT_USERNAME || '',
   ALERT_WEBHOOK_URL: process.env.ALERT_WEBHOOK_URL || '',
   ALERT_TELEGRAM_BOT_TOKEN: process.env.ALERT_TELEGRAM_BOT_TOKEN || '',
   ALERT_TELEGRAM_CHAT_ID: process.env.ALERT_TELEGRAM_CHAT_ID || '',

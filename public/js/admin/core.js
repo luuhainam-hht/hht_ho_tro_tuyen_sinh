@@ -16,6 +16,8 @@
   // Lựa chọn có sẵn cho một số tham số (máy chủ vẫn kiểm tra lại).
   const ENUMS = {
     AI_TONE: { THAN_THIEN: 'Thân thiện, gần gũi', TRANG_TRONG: 'Lịch sự, trang trọng', NGAN_GON: 'Ngắn gọn, đi thẳng vào ý' },
+    TWO_FACTOR_REQUIRED: { NONE: 'Không bắt buộc (ai muốn thì tự liên kết)', SUPER_ADMIN: 'Quản trị hệ thống', MANAGERS: 'Quản trị, Lãnh đạo, Phòng Tuyển sinh', ALL: 'Mọi cán bộ' },
+    NOTIFY_LOGINS: { ALL: 'Mọi cán bộ', ADMIN: 'Chỉ Quản trị và Lãnh đạo', OFF: 'Không liệt kê' },
     ...Object.fromEntries(['AI_PROVIDER_CHAT', 'AI_PROVIDER_RECOMMEND', 'AI_PROVIDER_ANALYTICS'].map((k) => [k, {
       BALANCE: 'Chia đều Groq + Gemini + Mindtek (giảm tải cho nhau)', GROQ: 'Groq (lỗi thì chuyển bên khác)', GEMINI: 'Gemini (lỗi thì chuyển bên khác)', MINDTEK: 'Mindtek (lỗi thì chuyển bên khác)', AUTO: 'Tự động (Groq → Gemini → Mindtek)',
     }])),
@@ -178,8 +180,7 @@
 
   async function startApp(u) {
     user = u;
-    $('#login').classList.add('hidden');
-    $('#change-password').classList.add('hidden');
+    ['#login', '#change-password', '#twofa-login', '#twofa-setup'].forEach((id) => $(id).classList.add('hidden'));
     $('#app').classList.remove('hidden');
     $('#who').textContent = `${u.fullName} · ${ROLE_LABEL[u.role] || u.role}${u.faculty ? ` – Khoa ${u.faculty}` : ''}`;
     $('#admin-nav').replaceChildren(...tabs.filter((t) => admin.can(t.perm)).map((t) => el('button', { type: 'button', 'data-action': 'tab', 'data-tab': t.id }, t.title, el('span', { class: 'badge hidden' }))));
@@ -202,12 +203,142 @@
     try {
       const { user: u, policy: p } = await apiClient.get('/api/auth/me');
       if (p) policy = p;
-      if (u.mustChangePassword) { showForcedChange(); return; }
-      await startApp(u);
+      await continueAfterLogin(u);
     } catch {
       apiClient.setToken(null);
       $('#login').classList.remove('hidden');
     }
+  }
+
+  /** Sau khi có phiên: đổi mật khẩu bắt buộc -> cài 2 lớp bắt buộc -> vào trang. */
+  async function continueAfterLogin(u) {
+    if (u.mustChangePassword) { await showForcedChange(); return; }
+    if (u.mustSetupTwoFactor) { await showTelegramLink({ forced: true }); return; }
+    await startApp(u);
+  }
+
+  const hideAuthBoxes = () => ['#login', '#change-password', '#twofa-login', '#twofa-setup'].forEach((id) => $(id).classList.add('hidden'));
+  let challenge = null;
+
+  /** Ô chép + tải 8 mã dự phòng (chỉ hiện một lần). */
+  function recoveryBlock(codes) {
+    const text = `Mã dự phòng đăng nhập HHT Tuyển sinh (mỗi mã dùng 1 lần)\n${codes.join('\n')}`;
+    const dl = el('a', { class: 'btn btn--sm', href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: 'ma-du-phong-hht-tuyen-sinh.txt' }, 'Tải tệp .txt');
+    return el('div', {},
+      el('p', { class: 'note' }, 'Lưu 8 mã dự phòng này ở nơi an toàn (in ra giấy, trình quản lý mật khẩu). Mất điện thoại thì dùng 1 mã để đăng nhập. Mã chỉ hiện MỘT LẦN.'),
+      el('div', { class: 'recovery-grid' }, codes.map((c) => el('span', {}, c))),
+      el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--sm', type: 'button', 'data-action': 'copy', 'data-text': codes.join('\n') }, 'Chép mã'), dl));
+  }
+
+  const DEVICE_KEY = 'hht_device_token';
+  const deviceToken = () => { try { return localStorage.getItem(DEVICE_KEY) || ''; } catch { return ''; } };
+  const saveDevice = (t) => { try { if (t) localStorage.setItem(DEVICE_KEY, t); } catch { /* chế độ riêng tư */ } };
+
+  /**
+   * Liên kết Telegram: mở bot bằng đường dẫn (hoặc quét QR bằng điện thoại) -> bấm Start -> trang tự nhận ra -> hiện mã dự phòng.
+   * forced: màn hình toàn trang (nhóm bắt buộc); không forced: trong hộp thoại "Bảo mật tài khoản".
+   */
+  async function showTelegramLink({ forced = false, host = null, onDone = null } = {}) {
+    const box = host || $('#twofa-setup-body');
+    const link = await apiClient.post('/api/auth/telegram/link', {});
+    let qr = null;
+    try { qr = window.hhtQr.svg(link.deepLink, { label: 'Mã QR mở bot Telegram' }); } catch { /* không vẽ được QR vẫn bấm đường dẫn được */ }
+    const status = el('p', { class: 'small muted', role: 'status' }, 'Đang chờ bạn bấm Start trong Telegram…');
+    let stopped = false;
+    const done = async () => {
+      stopped = true;
+      const r = await apiClient.post('/api/auth/recovery-codes', {});
+      const finish = el('button', { class: 'btn btn--primary', type: 'button' }, forced ? 'Tôi đã lưu mã – vào trang quản trị' : 'Tôi đã lưu mã');
+      finish.addEventListener('click', async () => {
+        if (onDone) { onDone(); return; }
+        const { user: u } = await apiClient.get('/api/auth/me');
+        await startApp(u);
+      });
+      box.replaceChildren(el('h2', {}, 'Đã liên kết Telegram ✓'),
+        el('p', { class: 'small' }, 'Từ nay đăng nhập trên máy lạ, mã xác nhận sẽ gửi vào Telegram của bạn.'),
+        recoveryBlock(r.recoveryCodes), el('div', { class: 'btn-row mt-m' }, finish));
+      toast('Đã liên kết Telegram', 'ok');
+    };
+    const started = Date.now();
+    (async function poll() {
+      while (!stopped && box.isConnected && Date.now() - started < link.expiresInSeconds * 1000) {
+        await new Promise((r) => setTimeout(r, 2000));
+        try {
+          const st = await apiClient.get('/api/auth/security');
+          if (st.telegramLinked && !stopped) { await done(); return; }
+        } catch { /* mạng chập chờn: thử lại */ }
+      }
+      if (!stopped && box.isConnected) status.textContent = 'Đường dẫn đã hết hạn (10 phút). Đóng lại và bấm liên kết lần nữa.';
+    })();
+    box.replaceChildren(
+      el(forced ? 'h1' : 'h2', {}, 'Liên kết Telegram'),
+      forced ? el('p', { class: 'small' }, 'Tài khoản của bạn bắt buộc xác nhận đăng nhập qua Telegram: ai có mật khẩu mà không có Telegram của bạn cũng không vào được.') : null,
+      el('ol', { class: 'small' },
+        el('li', {}, 'Bấm nút bên dưới (hoặc dùng camera điện thoại quét mã QR) để mở bot ', el('strong', {}, `@${link.botUsername}`), '.'),
+        el('li', {}, 'Trong Telegram bấm ', el('strong', {}, 'Bắt đầu / Start'), '.'),
+        el('li', {}, 'Quay lại đây – trang tự nhận ra và hiện mã dự phòng.')),
+      el('div', { class: 'twofa-qr' }, qr,
+        el('div', {}, el('a', { class: 'btn btn--primary', href: link.deepLink, target: '_blank', rel: 'noopener' }, 'Mở Telegram để liên kết'),
+          el('p', { class: 'tiny muted mt-s' }, 'Đường dẫn dùng 1 lần, hết hạn sau 10 phút. Không gửi cho người khác.'))),
+      status,
+      forced ? el('button', { class: 'btn btn--ghost btn--sm mt-s', type: 'button', 'data-action': 'logout' }, 'Đăng xuất') : null);
+    if (!host) { hideAuthBoxes(); $('#app').classList.add('hidden'); $('#twofa-setup').classList.remove('hidden'); }
+  }
+
+  /** Hộp thoại "Bảo mật tài khoản": Telegram, mã dự phòng, các máy đã nhớ. */
+  async function mySecurity() {
+    let st = await apiClient.get('/api/auth/security');
+    const body = el('div', {});
+    const dlg = el('dialog', { class: 'dialog-form' }, el('div', {},
+      el('div', { class: 'panel-head' }, el('h2', { class: 'mb-0' }, 'Bảo mật tài khoản'), el('button', { class: 'btn btn--sm btn--ghost', type: 'button', 'data-close': '' }, 'Đóng')), body));
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => dlg.remove());
+    dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
+    const pwField = () => el('label', {}, 'Mật khẩu hiện tại', el('input', { name: 'password', type: 'password', autocomplete: 'current-password', required: true }));
+    const refresh = async () => { st = await apiClient.get('/api/auth/security'); render(); };
+    function render() {
+      if (!st.botConfigured) {
+        body.replaceChildren(el('p', { class: 'note' }, 'Hệ thống chưa cấu hình bot Telegram (ALERT_TELEGRAM_BOT_TOKEN) nên chưa dùng được xác nhận đăng nhập qua Telegram. Liên hệ Quản trị.'));
+        return;
+      }
+      const linkBtn = el('button', { class: st.telegramLinked ? 'btn btn--sm' : 'btn btn--primary', type: 'button' }, st.telegramLinked ? 'Liên kết sang Telegram khác' : 'Liên kết Telegram');
+      linkBtn.addEventListener('click', () => showTelegramLink({ host: body, onDone: () => refresh().catch(() => {}) }).catch((e) => toast(e.message, 'error')));
+      const parts = [
+        el('p', {}, 'Xác nhận đăng nhập qua Telegram: ', st.telegramLinked ? el('span', { class: 'badge badge--go' }, `Đã liên kết${st.telegramUsername ? ` – ${st.telegramUsername}` : ''}`) : el('span', { class: 'badge badge--wait' }, 'Chưa liên kết')),
+        el('p', { class: 'small muted' }, st.telegramLinked
+          ? 'Đăng nhập trên máy lạ sẽ cần mã hoặc nút "Đúng là tôi" gửi vào Telegram. Có người khác đăng nhập bằng mật khẩu của bạn thì bấm "Không phải tôi" để khóa ngay.'
+          : 'Liên kết để mỗi lần đăng nhập trên máy lạ cần xác nhận qua Telegram – kẻ gian biết mật khẩu cũng không vào được.'),
+        el('div', { class: 'btn-row' }, linkBtn),
+      ];
+      if (st.telegramLinked) {
+        const regen = el('button', { class: 'btn btn--sm', type: 'button' }, 'Tạo lại mã dự phòng');
+        regen.addEventListener('click', () => formDialog({
+          title: 'Tạo lại mã dự phòng', intro: 'Bộ mã dự phòng cũ sẽ hết hiệu lực.', fields: [pwField()], okText: 'Tạo mã mới',
+          async onSubmit(d) { const r = await apiClient.post('/api/auth/recovery-codes', { password: d.password }); body.append(recoveryBlock(r.recoveryCodes)); return true; },
+        }));
+        const unlink = el('button', { class: 'btn btn--sm btn--danger', type: 'button' }, 'Hủy liên kết Telegram');
+        unlink.addEventListener('click', () => formDialog({
+          title: 'Hủy liên kết Telegram', intro: 'Sau khi hủy, chỉ cần mật khẩu là đăng nhập được (kém an toàn hơn).', fields: [pwField()], okText: 'Hủy liên kết',
+          async onSubmit(d) { await apiClient.post('/api/auth/telegram/unlink', { password: d.password }); toast('Đã hủy liên kết Telegram', 'ok'); await refresh(); return true; },
+        }));
+        parts.push(el('h3', { class: 'mt-m mb-0' }, 'Mã dự phòng'),
+          el('p', { class: 'small' }, `Còn ${st.recoveryCodesLeft} mã chưa dùng (dùng khi không mở được Telegram).${st.recoveryCodesLeft <= 2 ? ' Nên tạo bộ mã mới.' : ''}`),
+          el('div', { class: 'btn-row' }, regen, st.required ? null : unlink),
+          st.required ? el('p', { class: 'tiny muted' }, 'Tài khoản của bạn bắt buộc xác nhận qua Telegram nên không hủy liên kết được.') : null);
+      }
+      const forget = el('button', { class: 'btn btn--sm', type: 'button' }, 'Quên tất cả máy đã nhớ');
+      forget.addEventListener('click', async () => {
+        try { const r = await apiClient.del('/api/auth/devices'); try { localStorage.removeItem(DEVICE_KEY); } catch { /* */ } toast(`Đã quên ${r.removed} máy`, 'ok'); await refresh(); } catch (e) { toast(e.message, 'error'); }
+      });
+      parts.push(el('h3', { class: 'mt-m mb-0' }, 'Máy đã nhớ (không hỏi mã 30 ngày)'),
+        st.trustedDevices.length
+          ? el('ul', { class: 'small' }, st.trustedDevices.map((d) => el('li', {}, `${d.label || 'Thiết bị'} · IP ${d.ip || '?'} · dùng lần cuối ${admin.dt(d.last_used_at)}`)))
+          : el('p', { class: 'small muted' }, 'Chưa có máy nào.'),
+        st.trustedDevices.length ? el('div', { class: 'btn-row' }, forget) : null);
+      body.replaceChildren(...parts);
+    }
+    render();
+    dlg.showModal();
   }
 
   /** Màn hình bắt buộc đổi mật khẩu (tài khoản mới / vừa được đặt lại). */
@@ -238,17 +369,83 @@
     });
   }
 
+  /** Bước 2: chờ bấm "Đúng là tôi" trên Telegram (hỏi máy chủ 2 giây/lần) hoặc nhập mã. */
+  function showTelegramStep(res) {
+    challenge = res.challenge;
+    hideAuthBoxes();
+    $('#twofa-login').classList.remove('hidden');
+    $('#tg-login-hint').replaceChildren(res.telegramSent === false
+      ? el('span', { class: 'badge badge--stop' }, 'Không gửi được tin vào Telegram lúc này. Hãy nhập 1 mã dự phòng, hoặc thử đăng nhập lại sau ít phút.')
+      : el('span', {}, `Đã gửi mã 6 số vào Telegram${res.telegramUsername ? ` (${res.telegramUsername})` : ''}. Bấm `, el('strong', {}, '"✅ Đúng là tôi"'), ' trong Telegram – trang tự vào – hoặc nhập mã bên dưới.'));
+    const wait = $('#tg-login-wait');
+    const input = $('#twofa-login input[name=code]');
+    input.value = ''; input.focus();
+    const mine = challenge;
+    const until = Date.now() + (res.expiresInSeconds || 300) * 1000;
+    (async function poll() {
+      while (challenge === mine && Date.now() < until) {
+        wait.textContent = `Đang chờ xác nhận… (còn ${Math.max(0, Math.ceil((until - Date.now()) / 60000))} phút)`;
+        await new Promise((r) => setTimeout(r, 2000));
+        if (challenge !== mine) return;
+        try {
+          const r = await apiClient.post('/api/auth/challenge-status', { challenge: mine });
+          if (challenge !== mine) return;
+          if (r.token) { challenge = null; await afterToken(r); return; }
+          if (r.denied) { challenge = null; hideAuthBoxes(); $('#login').classList.remove('hidden'); toast('Lần đăng nhập này đã bị chặn từ Telegram và tài khoản tạm khóa.', 'error'); return; }
+          if (r.expired) break;
+        } catch { /* mạng chập chờn: thử lại */ }
+      }
+      if (challenge === mine) { wait.textContent = 'Mã đã hết hạn. Bấm "Đăng nhập lại từ đầu".'; }
+    })();
+  }
+
+  async function afterToken(res) {
+    if (res.deviceToken) saveDevice(res.deviceToken);
+    apiClient.setToken(res.token);
+    const me = await apiClient.get('/api/auth/me').catch(() => null);
+    if (me?.policy) policy = me.policy;
+    await continueAfterLogin(me?.user || res.user);
+  }
+
+  // Phiên hết hạn giữa chừng (bỏ máy quá lâu) -> về màn hình đăng nhập; bị yêu cầu bật 2 lớp -> màn hình cài đặt.
+  let authHandling = false;
+  window.addEventListener('hht:auth', async (e) => {
+    if (authHandling) return;
+    authHandling = true;
+    try {
+      if (e.detail.code === 'MUST_SETUP_2FA') {
+        if ($('#twofa-setup').classList.contains('hidden')) await showTelegramLink({ forced: true });
+      } else if (e.detail.status === 401 && !$('#app').classList.contains('hidden')) {
+        $('#app').classList.add('hidden');
+        hideAuthBoxes();
+        $('#login').classList.remove('hidden');
+        toast('Phiên đăng nhập đã hết hạn (lâu không thao tác). Vui lòng đăng nhập lại.', 'error');
+      }
+    } catch (err) { toast(err.message, 'error'); } finally { authHandling = false; }
+  });
+
   actionDelegate.register({
     async login(form) {
       try {
-        const res = await apiClient.post('/api/auth/login', Object.fromEntries(new FormData(form)));
-        apiClient.setToken(res.token);
-        if (res.user.mustChangePassword) { await showForcedChange(); return; }
-        const me = await apiClient.get('/api/auth/me').catch(() => null);
-        if (me?.policy) policy = me.policy;
-        await startApp(res.user);
+        const d = Object.fromEntries(new FormData(form));
+        const res = await apiClient.post('/api/auth/login', { username: d.username, password: d.password, remember: d.remember === 'on', deviceToken: deviceToken() || undefined });
+        if (res.twoFactorRequired) { showTelegramStep(res); return; }
+        await afterToken(res);
       } catch (e) { toast(e.message, 'error'); }
     },
+    async 'login-2fa'(form) {
+      try {
+        const res = await apiClient.post('/api/auth/login/2fa', { challenge, code: form.code.value.trim() });
+        challenge = null;
+        if (res.recoveryCodesLeft !== undefined) toast(`Đã dùng 1 mã dự phòng, còn ${res.recoveryCodesLeft} mã. Vào "Bảo mật tài khoản" để tạo bộ mã mới nếu sắp hết.`, 'ok');
+        await afterToken(res);
+      } catch (e) {
+        toast(e.message, 'error');
+        if (e.status === 423 || e.status === 403 || /hết hạn|quá nhiều/.test(e.message)) { challenge = null; hideAuthBoxes(); $('#login').classList.remove('hidden'); }
+      }
+    },
+    'login-restart'() { challenge = null; hideAuthBoxes(); $('#login').classList.remove('hidden'); },
+    async 'my-security'() { try { await mySecurity(); } catch (e) { toast(e.message, 'error'); } },
     async 'change-password'(form) {
       const d = Object.fromEntries(new FormData(form));
       if (d.newPassword !== d.confirm) { toast('Hai lần nhập mật khẩu mới không khớp', 'error'); return; }
@@ -256,7 +453,7 @@
         await apiClient.post('/api/auth/change-password', { currentPassword: d.currentPassword, newPassword: d.newPassword });
         toast('Đã đổi mật khẩu', 'ok');
         const { user: u } = await apiClient.get('/api/auth/me');
-        await startApp(u);
+        await continueAfterLogin(u);
       } catch (e) { toast(e.message, 'error'); }
     },
     'my-password': changeOwnPassword,

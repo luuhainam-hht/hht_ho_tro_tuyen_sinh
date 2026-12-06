@@ -134,6 +134,8 @@ const KEY_VALIDATORS = {
       throw new HttpError(400, 'AI_WEB_ALLOWED_DOMAINS chỉ ghi tên miền, phân tách bằng dấu phẩy, vd: hht.edu.vn, moet.gov.vn');
     }
   },
+  TWO_FACTOR_REQUIRED: (v) => { if (!['NONE', 'SUPER_ADMIN', 'MANAGERS', 'ALL'].includes(v)) throw new HttpError(400, 'Bắt buộc 2 lớp chỉ nhận NONE, SUPER_ADMIN, MANAGERS hoặc ALL'); },
+  NOTIFY_LOGINS: (v) => { if (!['ALL', 'ADMIN', 'OFF'].includes(v)) throw new HttpError(400, 'Báo đăng nhập chỉ nhận ALL, ADMIN hoặc OFF'); },
   OTP_MODE: (v) => { if (!['DEMO', 'SMS'].includes(v)) throw new HttpError(400, 'Cách gửi OTP chỉ nhận DEMO hoặc SMS'); },
   SMS_GATEWAY_METHOD: (v) => { if (!['GET', 'POST'].includes(v)) throw new HttpError(400, 'Phương thức cổng SMS chỉ nhận GET hoặc POST'); },
   SMS_GATEWAY_URL: (v) => { if (v && !/^https?:\/\/[^\s"'<>]+$/i.test(v)) throw new HttpError(400, 'Địa chỉ cổng SMS phải bắt đầu bằng http:// hoặc https://'); },

@@ -10,7 +10,9 @@
  * (xem docs/GIAM-SAT-HE-THONG.md và scripts/uptime-check.js).
  */
 
-const CHECK_EVERY_MS = 5 * 60_000;
+const CHECK_EVERY_MS = 60_000; // kiểm tra mỗi phút: sự cố được báo trong vòng ~1 phút
+const ERROR_DEDUPE_MS = 10 * 60_000; // cùng một lỗi chỉ báo lại sau 10 phút
+const ERROR_MAX_PER_HOUR = 20;
 const AI_WINDOW_MIN = 15;
 const AI_MIN_CALLS = 3;           // ít hơn số lượt này thì chưa kết luận tỉ lệ lỗi
 const AI_ERROR_RATE_WARN = 0.5;
@@ -90,19 +92,29 @@ function createHealthMonitor({ db, llm, env = {}, fetchImpl = globalThis.fetch, 
     return list;
   }
 
-  async function send(text) {
-    const jobs = [];
-    if (env.ALERT_WEBHOOK_URL) {
-      // "text": Google Chat / Slack; "content": Discord. Gửi cả hai cho dùng được nhiều nơi.
-      jobs.push(fetchImpl(env.ALERT_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, content: text.slice(0, 1900) }), signal: AbortSignal.timeout(8000) }));
-    }
+  /** Gửi 1 tin qua mọi kênh đã cấu hình; trả kết quả từng kênh [{channel, ok, error}]. */
+  async function deliver(text) {
+    const results = [];
+    const run = async (channel, url, body) => {
+      try {
+        const r = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+        let detail = '';
+        if (!r.ok) { try { detail = (await r.json()).description || ''; } catch { /* không phải JSON */ } }
+        results.push({ channel, ok: Boolean(r.ok), error: r.ok ? null : `${r.status}${detail ? ` – ${detail}` : ''}` });
+      } catch (err) {
+        results.push({ channel, ok: false, error: err.name === 'TimeoutError' ? 'quá 8 giây không phản hồi' : err.message });
+      }
+    };
+    // "text": Google Chat / Slack; "content": Discord (tối đa 2000 ký tự).
+    if (env.ALERT_WEBHOOK_URL) await run('webhook', env.ALERT_WEBHOOK_URL, { text, content: text.slice(0, 1900) });
     if (env.ALERT_TELEGRAM_BOT_TOKEN && env.ALERT_TELEGRAM_CHAT_ID) {
-      jobs.push(fetchImpl(`https://api.telegram.org/bot${env.ALERT_TELEGRAM_BOT_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: env.ALERT_TELEGRAM_CHAT_ID, text }), signal: AbortSignal.timeout(8000) }));
+      await run('telegram', `https://api.telegram.org/bot${env.ALERT_TELEGRAM_BOT_TOKEN}/sendMessage`, { chat_id: env.ALERT_TELEGRAM_CHAT_ID, text, disable_web_page_preview: true });
     }
-    const results = await Promise.allSettled(jobs);
-    results.filter((r) => r.status === 'rejected' || (r.value && !r.value.ok)).forEach((r) => logger.warn('[health] gửi cảnh báo lỗi:', r.reason?.message || r.value?.status));
-    return results.length;
+    results.filter((x) => !x.ok).forEach((x) => logger.warn(`[alert] gửi qua ${x.channel} lỗi: ${x.error}`));
+    return results;
   }
+
+  async function send(text) { return (await deliver(text)).length; }
 
   function format(result, recovered) {
     const site = env.PUBLIC_BASE_URL || 'HHT Tuyển sinh';
@@ -115,26 +127,33 @@ function createHealthMonitor({ db, llm, env = {}, fetchImpl = globalThis.fetch, 
   /** Gửi 1 tin thử qua từng kênh đã cấu hình; trả kết quả từng kênh để hiện trên trang quản trị. */
   async function sendTest() {
     const time = new Date(now()).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-    const text = `✅ Thử cảnh báo – ${env.PUBLIC_BASE_URL || 'HHT Tuyển sinh'} (${time}): kênh này sẽ nhận tin khi hệ thống có sự cố.`;
-    const results = [];
-    const run = async (channel, url, body) => {
-      try {
-        const r = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
-        let detail = '';
-        if (!r.ok) { try { detail = (await r.json()).description || ''; } catch { /* không phải JSON */ } }
-        results.push({ channel, ok: r.ok, error: r.ok ? null : `${r.status}${detail ? ` – ${detail}` : ''}` });
-      } catch (err) {
-        results.push({ channel, ok: false, error: err.name === 'TimeoutError' ? 'quá 8 giây không phản hồi' : err.message });
-      }
-    };
-    if (env.ALERT_WEBHOOK_URL) await run('webhook', env.ALERT_WEBHOOK_URL, { text, content: text });
-    if (env.ALERT_TELEGRAM_BOT_TOKEN && env.ALERT_TELEGRAM_CHAT_ID) {
-      await run('telegram', `https://api.telegram.org/bot${env.ALERT_TELEGRAM_BOT_TOKEN}/sendMessage`, { chat_id: env.ALERT_TELEGRAM_CHAT_ID, text });
-    }
-    return results;
+    return deliver(`✅ Thử cảnh báo – ${env.PUBLIC_BASE_URL || 'HHT Tuyển sinh'} (${time}): kênh này sẽ nhận tin khi hệ thống có sự cố hoặc có thay đổi quan trọng.`);
   }
 
-  /** Gọi mỗi lượt scheduler (60s); tự giãn để chỉ kiểm tra 5 phút/lần. */
+  // ---- Báo lỗi máy chủ NGAY (lỗi 500, lỗi chưa bắt) ----
+  const recentErrors = new Map(); // khóa lỗi -> { at, count }
+  let hourStart = now(); let sentThisHour = 0;
+  /** Gửi ngay tin lỗi; cùng lỗi lặp lại trong 10 phút chỉ đếm, gửi lần sau kèm số lần lặp. */
+  function reportError(err, { method = '', path = '', source = 'HTTP' } = {}) {
+    if (!channels().length) return;
+    const message = String(err?.message || err || 'Lỗi không rõ').slice(0, 300);
+    const route = String(path).split('?')[0].replace(/\/[0-9a-f-]{8,}|\/\d+/gi, '/:id');
+    const key = `${source}|${method}|${route}|${message.slice(0, 120)}`;
+    const t = now();
+    if (t - hourStart > 3_600_000) { hourStart = t; sentThisHour = 0; }
+    const prev = recentErrors.get(key);
+    if (prev && t - prev.at < ERROR_DEDUPE_MS) { prev.count += 1; return; }
+    if (sentThisHour >= ERROR_MAX_PER_HOUR) return;
+    sentThisHour += 1;
+    recentErrors.set(key, { at: t, count: 0 });
+    if (recentErrors.size > 200) recentErrors.clear();
+    const time = new Date(t).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const repeats = prev?.count ? ` (lặp lại ${prev.count} lần trong 10 phút trước)` : '';
+    const where = source === 'HTTP' ? `${method} ${route}` : source;
+    deliver(`🔴 LỖI MÁY CHỦ – ${env.PUBLIC_BASE_URL || 'HHT Tuyển sinh'} (${time})\n${where}: ${message}${repeats}\nNgười dùng gặp lỗi "Lỗi máy chủ". Xem log trên Render để biết chi tiết.`).catch(() => {});
+  }
+
+  /** Gọi mỗi lượt scheduler (60s): kiểm tra và gửi ngay khi trạng thái xấu đi / hồi phục. */
   async function alertTick({ force = false } = {}) {
     if (!force && now() - lastRun < CHECK_EVERY_MS) return null;
     lastRun = now();
@@ -154,7 +173,7 @@ function createHealthMonitor({ db, llm, env = {}, fetchImpl = globalThis.fetch, 
     return { ...result, alerted: sent > 0 };
   }
 
-  return { check, alertTick, channels, sendTest };
+  return { check, alertTick, channels, sendTest, notify: deliver, reportError };
 }
 
 function describeAiError(kind) {

@@ -1,10 +1,17 @@
 'use strict';
+const { EventEmitter } = require('node:events');
+
+/** Phát sự kiện mỗi khi ghi nhật ký: bộ báo Telegram nghe để gửi cảnh báo bảo mật ngay (không chờ lượt 60 giây). */
+const events = new EventEmitter();
+events.setMaxListeners(20);
+
 async function insert(c, { actorId, action, targetType, targetId = null, reason = null, payload = {}, ip = null }) {
   await c.query(
     `INSERT INTO audit_logs (actor_id, action, target_type, target_id, reason, payload, ip)
      VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)`,
     [actorId, action, targetType, targetId === null ? null : String(targetId), reason, JSON.stringify(payload), ip],
   );
+  events.emit('insert', { action, payload });
 }
 
 async function list(c, { limit = 100, targetType = null } = {}) {
@@ -60,4 +67,4 @@ async function facets(c, filter) {
   return { actors, actions };
 }
 
-module.exports = { insert, list, search, facets };
+module.exports = { events, insert, list, search, facets };

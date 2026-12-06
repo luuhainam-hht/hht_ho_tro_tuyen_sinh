@@ -78,6 +78,12 @@ const CONFIG_DEFAULTS = [
   C('SESSION_TTL_HOURS', 8, 'INT', 'Thời hạn phiên đăng nhập (giờ)', 'Hết thời hạn cán bộ phải đăng nhập lại', { min: 1, max: 72 }),
   C('LOGIN_MAX_FAILED_ATTEMPTS', 5, 'INT', 'Số lần nhập sai trước khi khóa', 'Nhập sai mật khẩu liên tiếp bấy nhiêu lần thì tạm khóa tài khoản', { min: 3, max: 20 }),
   C('LOGIN_LOCK_MINUTES', 15, 'INT', 'Thời gian tạm khóa (phút)', 'Tài khoản tự mở lại sau số phút này', { min: 1, max: 1440 }),
+  C('SESSION_IDLE_MINUTES', 120, 'INT', 'Tự đăng xuất khi không thao tác (phút)', 'Bỏ máy quá số phút này thì phiên hết hiệu lực, phải đăng nhập lại (chống người khác dùng máy đang mở)', { min: 10, max: 1440 }),
+  C('TWO_FACTOR_REQUIRED', 'SUPER_ADMIN', 'STRING', 'Bắt buộc xác nhận qua Telegram', 'Tài khoản thuộc nhóm này phải liên kết Telegram; đăng nhập trên máy lạ cần mã/nút xác nhận gửi vào Telegram'),
+  C('NOTIFY_CHANGES_ENABLED', true, 'BOOL', 'Thông báo qua Telegram', 'Cảnh báo bảo mật (đăng nhập sai, IP mới, đổi tài khoản/quyền/cấu hình, xuất dữ liệu) gửi NGAY; các thay đổi khác gom vào báo cáo định kỳ'),
+  C('NOTIFY_DIGEST_MINUTES', 30, 'INT', 'Báo cáo định kỳ (phút)', 'Cứ bấy nhiêu phút gửi 1 bản tóm tắt: tình trạng hệ thống, số câu hỏi, lịch hẹn, AI và các thay đổi thường. Lỗi/sự cố luôn gửi ngay', { min: 10, max: 1440 }),
+  C('NOTIFY_LOGINS', 'ALL', 'STRING', 'Báo đăng nhập', 'Liệt kê đăng nhập thành công trong báo cáo định kỳ (đăng nhập sai, bị khóa, IP mới luôn báo ngay)'),
+  C('NOTIFY_CONTENT_CHANGES', true, 'BOOL', 'Báo thay đổi nội dung', 'Liệt kê thay đổi ngành, học phí, Hỏi đáp, thẻ liên hệ, lịch nhận hồ sơ trong báo cáo định kỳ'),
   // --- Chung ---
   ...group('GENERAL'),
   C('CURRENT_ADMISSION_YEAR', 2026, 'INT', 'Năm tuyển sinh', 'Năm tuyển sinh hiện hành (2026 = năm học 2026–2027)', { min: 2020, max: 2100 }),

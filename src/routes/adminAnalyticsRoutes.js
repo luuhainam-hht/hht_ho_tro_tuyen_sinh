@@ -3,8 +3,9 @@ const express = require('express');
 const v = require('../utils/validate');
 const ah = require('../utils/asyncHandler');
 const { requirePermission } = require('../middleware/auth');
+const auditRepository = require('../repositories/auditRepository');
 
-module.exports = function adminAnalyticsRoutes({ analyticsService }) {
+module.exports = function adminAnalyticsRoutes({ db, analyticsService }) {
   const r = express.Router();
   r.use(requirePermission('ANALYTICS'));
   const range = (req) => ({ from: v.date(req.query, 'from'), to: v.date(req.query, 'to') });
@@ -18,6 +19,7 @@ module.exports = function adminAnalyticsRoutes({ analyticsService }) {
   }));
   r.get('/export.xlsx', ah(async (req, res) => {
     const buf = await analyticsService.exportXlsx(range(req));
+    await auditRepository.insert(db, { actorId: req.user.id, action: 'ANALYTICS_EXPORT', targetType: 'SYSTEM', targetId: 'analytics', payload: range(req), ip: req.ip });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="bao-cao-tu-van-tuyen-sinh.xlsx"');
     res.send(Buffer.from(buf));

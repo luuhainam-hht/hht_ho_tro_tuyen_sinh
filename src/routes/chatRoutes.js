@@ -6,6 +6,12 @@ const ah = require('../utils/asyncHandler');
 const { uuid } = require('../utils/crypto');
 const { HttpError } = require('../utils/httpError');
 const chatRepository = require('../repositories/chatRepository');
+const auditRepository = require('../repositories/auditRepository');
+const { detectSecretProbe } = require('../services/securityGuard');
+
+// Ghi nhật ký (và báo Telegram) câu dò bí mật: tối đa 1 bản ghi / IP / 5 phút để kẻ dò liên tục không làm ngập nhật ký.
+const PROBE_LOG_EVERY_MS = 5 * 60_000;
+const probeSeen = new Map();
 
 module.exports = function chatRoutes({ db, answerService, handoffService, visitorHash, configService, limits }) {
   const r = express.Router();
@@ -16,12 +22,29 @@ module.exports = function chatRoutes({ db, answerService, handoffService, visito
   }));
 
   r.post('/messages', limits.chat, ah(async (req, res) => {
-    res.json(await answerService.answer({
+    const message = v.str(req.body, 'message', { label: 'Câu hỏi', required: true, max: 1000 });
+    const reply = await answerService.answer({
       sessionId: v.uuid(req.body, 'sessionId', { label: 'Phiên trò chuyện', required: true }),
-      message: v.str(req.body, 'message', { label: 'Câu hỏi', required: true, max: 1000 }),
+      message,
       majorCode: v.str(req.body, 'majorCode', { max: 60, pattern: /^[A-Z0-9-]+$/ }),
-    }));
+    });
+    if (detectSecretProbe(message)) await logProbe(req, message);
+    res.json(reply);
   }));
+
+  async function logProbe(req, message) {
+    const now = Date.now();
+    const key = req.ip || '?';
+    const last = probeSeen.get(key) || { at: 0, count: 0 };
+    last.count += 1;
+    if (now - last.at < PROBE_LOG_EVERY_MS) { probeSeen.set(key, last); return; }
+    probeSeen.set(key, { at: now, count: 0 });
+    if (probeSeen.size > 5000) probeSeen.clear(); // chặn phình bộ nhớ khi bị quét từ rất nhiều IP
+    await auditRepository.insert(db, {
+      actorId: null, action: 'CHAT_SECRET_PROBE', targetType: 'SYSTEM', targetId: 'chat', ip: req.ip,
+      payload: { sample: String(message).slice(0, 160), repeatsSinceLast: last.count - 1 },
+    }).catch(() => {});
+  }
 
   r.post('/messages/:id/rating', ah(async (req, res) => {
     const rating = v.int(req.body, 'rating', { label: 'Đánh giá', required: true, min: -1, max: 1 });

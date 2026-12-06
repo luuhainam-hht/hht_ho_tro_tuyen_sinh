@@ -827,3 +827,9 @@ td.custom-support { text-align: left; }
   #topics:empty { min-height: 272px; }
 }
 .panel-title { font-size: 1.1rem; font-weight: 600; }
+/* Xác thực 2 lớp */
+.login-box--wide { max-width: 34rem; }
+.twofa-qr { display: flex; gap: var(--s-4, 16px); align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.twofa-qr svg { width: 184px; height: 184px; flex: none; background: #fff; border: 1px solid var(--line, #e5e7eb); border-radius: 8px; }
+.totp-secret { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .95rem; letter-spacing: .06em; word-break: break-all; background: var(--paper-2, #f4f5f7); padding: 6px 8px; border-radius: 6px; }
+.recovery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1rem; margin: 8px 0 12px; padding: 12px; border: 1px dashed var(--line, #d1d5db); border-radius: 8px; }

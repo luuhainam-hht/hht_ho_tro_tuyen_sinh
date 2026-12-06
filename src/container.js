@@ -25,6 +25,9 @@ const { createGroqClient } = require('./services/ai/groqClient');
 const { createMindtekClient } = require('./services/ai/mindtekClient');
 const { createAiUsageMeter } = require('./services/ai/aiUsageMeter');
 const { createHealthMonitor } = require('./services/healthMonitor');
+const { createChangeNotifier } = require('./services/changeNotifier');
+const auditRepository = require('./repositories/auditRepository');
+const { createTelegramBot } = require('./services/telegramBot');
 const { createIngestService } = require('./services/rag/ingestService');
 const { createKbService } = require('./services/kbService');
 const { createFaqService } = require('./services/faqService');
@@ -45,13 +48,14 @@ const { createOtpService } = require('./services/otpService');
 const { createQuotaService } = require('./services/quotaService');
 const { createRecommendQuestionService } = require('./services/recommendQuestionService');
 
-function createContainer({ db = getDb(), logger = console, llmTransport, groqTransport, mindtekTransport, fetchImpl } = {}) {
+function createContainer({ db = getDb(), logger = console, llmTransport, groqTransport, mindtekTransport, fetchImpl, telegramBot: telegramBotOverride = null } = {}) {
   const isOriginAllowed = createOriginChecker();
   // authService cần chính sách đăng nhập từ configService, nhưng configService lại cần broadcast của wsHub
   // (wsHub cần authService) -> truyền tham chiếu lười, đọc khi có yêu cầu đăng nhập.
   let configService = null;
   const lazyConfig = { getOr: (k, d) => (configService ? configService.getOr(k, d) : d) };
-  const authService = createAuthService({ db, configService: lazyConfig });
+  const telegramBot = telegramBotOverride || createTelegramBot({ env, logger }); // kiểm thử truyền bot giả
+  const authService = createAuthService({ db, configService: lazyConfig, telegramBot, logger });
   const wsHub = createWsHub({ isOriginAllowed, resolveToken: (t) => authService.resolveToken(t).catch(() => null), logger });
   const pgBus = createPgBus({ db, logger });
   wsHub.useBus(pgBus);
@@ -133,11 +137,15 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
     },
   });
   const healthMonitor = createHealthMonitor({ db, llm, env, logger });
+  const changeNotifier = createChangeNotifier({ db, configService, healthMonitor, logger });
+  // Cảnh báo bảo mật gửi ngay khi ghi nhật ký (chỉ khi đã cấu hình kênh Telegram/webhook).
+  if (healthMonitor.channels().length) changeNotifier.listen(auditRepository.events);
   const scheduler = createScheduler({
     db, logger,
     tasks: {
       purgeSessions: () => authService.purgeExpiredSessions(),
       healthAlert: () => healthMonitor.alertTick(), // tự giãn 5 phút/lần; gửi cảnh báo khi có sự cố
+      notifyChanges: () => changeNotifier.tick(), // báo thay đổi (đăng nhập, tài khoản, cấu hình…) qua Telegram
       refreshMajors: () => (Date.now() - majorsCache.at > 5 * 60_000 ? refreshMajors() : null),
     },
   });
@@ -153,7 +161,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   return {
     env, db, logger, isOriginAllowed, wsHub, broadcast, pgBus, configService, llm, aiMeter, aiKeyService, authService, staffService, classifier, faqMatcher, retriever, liveKnowledge,
     answerService, ingestService, kbService, faqService, handoffService, handbookService, contactCardService, recommendService, analyticsService,
-    maintenanceService, appointmentService, messengerService, levelService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, healthMonitor, onBusEvent, refreshMajors,
+    maintenanceService, appointmentService, messengerService, levelService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, healthMonitor, changeNotifier, telegramBot, onBusEvent, refreshMajors,
     pgBusState: () => ({ connected: pgBus.isConnected() }),
   };
 }

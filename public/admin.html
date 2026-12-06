@@ -18,9 +18,26 @@
       <form class="form" data-action="login">
         <label>Tên đăng nhập <input name="username" autocomplete="username" required></label>
         <label>Mật khẩu <input name="password" type="password" autocomplete="current-password" required></label>
+        <label class="check"><input type="checkbox" name="remember"> Ghi nhớ máy này 30 ngày (không hỏi mã Telegram). Không tích trên máy dùng chung.</label>
         <button class="btn btn--primary" type="submit">Đăng nhập</button>
       </form>
     </div>
+  </div>
+  <div id="twofa-login" class="login-box hidden">
+    <div class="panel">
+      <h1>Xác nhận qua Telegram</h1>
+      <p class="small" id="tg-login-hint">Đã gửi mã 6 số vào Telegram của bạn. Bấm <strong>"✅ Đúng là tôi"</strong> trong Telegram (trang tự vào), hoặc nhập mã bên dưới.</p>
+      <p class="small muted" id="tg-login-wait">Đang chờ xác nhận…</p>
+      <form class="form" data-action="login-2fa">
+        <label>Mã xác nhận <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus></label>
+        <button class="btn btn--primary" type="submit">Xác nhận</button>
+        <p class="tiny muted">Không mở được Telegram? Nhập 1 mã dự phòng (dạng abcd-efgh).</p>
+        <button class="btn btn--ghost btn--sm" type="button" data-action="login-restart">Đăng nhập lại từ đầu</button>
+      </form>
+    </div>
+  </div>
+  <div id="twofa-setup" class="login-box login-box--wide hidden">
+    <div class="panel" id="twofa-setup-body"></div>
   </div>
   <div id="change-password" class="login-box hidden">
     <div class="panel">
@@ -44,6 +61,7 @@
         <h1 id="tab-title"></h1>
         <span class="who" id="who"></span>
         <span class="badge" id="ws-status">…</span>
+        <button class="btn btn--sm btn--ghost" data-action="my-security">Bảo mật tài khoản</button>
         <button class="btn btn--sm btn--ghost" data-action="my-password">Đổi mật khẩu</button>
         <button class="btn btn--sm" data-action="logout">Đăng xuất</button>
       </div>
@@ -63,6 +81,7 @@
   <script src="/js/admin/contactCards.js?v=20261207a"></script>
   <script src="/js/admin/fees.js?v=20261207a"></script>
   <script src="/js/admin/recommend.js?v=20261207a"></script>
+  <script src="/js/vendor/qrcode.min.js?v=1.4.4"></script>
   <script src="/js/qr.js?v=20261207a"></script>
   <script src="/js/admin/appointments.js?v=20261207a"></script>
   <script src="/js/admin/ai.js?v=20261207a"></script>
