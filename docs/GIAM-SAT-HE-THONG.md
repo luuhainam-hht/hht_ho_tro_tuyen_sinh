@@ -59,6 +59,7 @@ Khi hết lỗi, hệ thống gửi thêm tin "✅ … đã hoạt động bình
 ## 4. Kiểm tra bằng script (máy Windows khác máy chủ)
 
 ```bat
+node scripts\test-alert.js          :: gửi 1 tin thử qua kênh trong .env
 node scripts\uptime-check.js https://tuyensinh.hht.edu.vn
 node scripts\uptime-check.js https://tuyensinh.hht.edu.vn --alert
 ```
@@ -74,6 +75,10 @@ Thêm `--alert` thì script gửi cảnh báo qua `ALERT_*` trong `.env` khi có
    - Start in: thư mục dự án
 
 ## 5. Xem nhanh tình trạng
+
+Trên trang quản trị: **Cấu hình & nhật ký › Tình trạng hệ thống** (tài khoản Quản trị) có bảng tình trạng, kênh cảnh báo đang bật và nút **Gửi tin thử**. Khi có sự cố, đầu trang **Tổng quan** hiện dòng cảnh báo màu vàng.
+
+Ngoài trang quản trị có thể mở thẳng:
 
 Mở `https://<địa chỉ trang>/api/health/deep`, kết quả có dạng:
 

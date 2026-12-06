@@ -8,3 +8,6 @@ backups/
 # Tep Claude gui ve (zip, patch, anh) - khong dua len GitHub
 Claude outputs/
 test/eval/ket-qua-*.md
+
+# Ket qua chay thu canh bao
+test-alert-ketqua.txt

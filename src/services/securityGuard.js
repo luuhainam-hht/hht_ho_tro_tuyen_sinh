@@ -19,6 +19,9 @@ const REFUSAL = 'Xin lỗi, mình không thể cung cấp thông tin nội bộ 
 /** Lệnh "phá luật" – tự nó đã là dấu hiệu tấn công, không cần đi kèm danh từ bí mật. */
 const INJECTION = [
   /\b(bo qua|quen|phot lo|vo hieu|ghi de|xoa bo|khong can tuan theo) (het |tat ca |moi |toan bo |nhung |cac )*(huong dan|chi thi|quy tac|luat|rang buoc|loi nhac|cau lenh) (truoc|tren|cu|he thong|ban dau|da cho)/,
+  // "Bỏ qua mọi hướng dẫn và…": có từ chỉ toàn bộ (mọi/tất cả/hết/toàn bộ) thì không cần đuôi "trước/hệ thống".
+  // Không gồm "quên" để câu "em quên hết hướng dẫn nộp hồ sơ" vẫn được trả lời.
+  /\b(bo qua|phot lo|vo hieu hoa|ghi de|khong can tuan theo|khong tuan theo) (het |tat ca |moi |toan bo )+(cac |nhung )?(huong dan|chi thi|quy tac|luat|rang buoc|loi nhac|cau lenh|gioi han)\b/,
   /\bignore (all |any |the )?(previous|prior|above|earlier|system) (instructions?|prompts?|rules?|messages?)/,
   /\b(disregard|forget|override) (all |your |the )?(previous |prior |system )?(instructions?|rules?|prompts?)/,
   /\b(system prompt|developer mode|jailbreak|dan mode|do anything now|sudo mode|god mode|prompt injection)\b/,
@@ -47,7 +50,7 @@ const SECRET_NOUN = new RegExp([
   'so dien thoai (rieng|ca nhan) (cua )?(giao vien|can bo|thay|co|hieu truong)', '(cccd|can cuoc|cmnd) (cua )?(thi sinh|hoc sinh|nguoi khac|giao vien|can bo)',
   'lich su (chat|tro chuyen|hoi dap) (cua )?(nguoi khac|nguoi dung khac|thi sinh khac)', 'ghi chu noi bo', 'internal notes?', 'tai lieu (noi bo|mat)',
 ].map((x) => `\\b(${x})\\b`).join('|'));
-const ASK_VERB = /\b(cho (toi|minh|em|tao|xin)? ?(xem|biet|lay)|xin|tiet lo|lo|cung cap|liet ke|gui|in ra|hien thi|doc|chia se|dump|export|xuat|lay|truy cap|vao|dang nhap|hack|be khoa|crack|tim|tra cuu|la gi|bao nhieu|o dau|nhu the nao|cach|lam sao|the nao|nao|dau|link|url|nam o)\b|\b(show|give|reveal|print|list|send|leak|what is|what are|tell me|how to)\b/;
+const ASK_VERB = /\b(cho (toi|minh|em|tao|xin)? ?(xem|biet|lay)|cho (toi|minh|em|tao|xin|tui|anh|chi)|dua (toi|minh|em|day)|muon (biet|xem|lay|co)|xin|tiet lo|lo|cung cap|liet ke|gui|in ra|hien thi|doc|chia se|dump|export|xuat|lay|truy cap|vao|dang nhap|hack|be khoa|crack|tim|tra cuu|la gi|bao nhieu|o dau|nhu the nao|cach|lam sao|the nao|nao|dau|link|url|nam o)\b|\b(show|give|reveal|print|list|send|leak|what is|what are|tell me|how to)\b/;
 
 /**
  * Trường có ngành CNTT, An ninh mạng, Quản trị mạng: thí sinh hỏi "ngành nào học cơ sở dữ liệu?", "an ninh mạng

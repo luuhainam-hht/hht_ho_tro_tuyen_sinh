@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   const ACTION = {
-    CONFIG_UPDATE: 'Sửa tham số', STAFF_CREATE: 'Tạo tài khoản', STAFF_UPDATE: 'Sửa tài khoản', STAFF_DELETE: 'Xóa tài khoản', STAFF_RESET_PASSWORD: 'Cấp mật khẩu tạm',
+    CONFIG_UPDATE: 'Sửa tham số', ALERT_TEST: 'Gửi thử cảnh báo', STAFF_CREATE: 'Tạo tài khoản', STAFF_UPDATE: 'Sửa tài khoản', STAFF_DELETE: 'Xóa tài khoản', STAFF_RESET_PASSWORD: 'Cấp mật khẩu tạm',
     STAFF_SET_PASSWORD: 'Đặt mật khẩu', STAFF_UNLOCK: 'Gỡ tạm khóa', STAFF_LOGOUT_ALL: 'Đăng xuất mọi thiết bị', PASSWORD_CHANGE: 'Tự đổi mật khẩu',
     STAFF_EXPORT: 'Xuất danh sách tài khoản', STAFF_EXPORT_PASSWORDS: 'Xuất mật khẩu tạm',
     AI_KEY_ADD: 'Thêm khóa AI', AI_KEY_UPDATE: 'Sửa khóa AI', AI_KEY_DELETE: 'Xóa khóa AI', AI_CACHE_CLEAR: 'Xóa bộ nhớ đệm AI',

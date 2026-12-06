@@ -112,6 +112,28 @@ function createHealthMonitor({ db, llm, env = {}, fetchImpl = globalThis.fetch, 
     return `${head} – ${site} (${time})\n- ${result.problems.join('\n- ')}`;
   }
 
+  /** Gửi 1 tin thử qua từng kênh đã cấu hình; trả kết quả từng kênh để hiện trên trang quản trị. */
+  async function sendTest() {
+    const time = new Date(now()).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const text = `✅ Thử cảnh báo – ${env.PUBLIC_BASE_URL || 'HHT Tuyển sinh'} (${time}): kênh này sẽ nhận tin khi hệ thống có sự cố.`;
+    const results = [];
+    const run = async (channel, url, body) => {
+      try {
+        const r = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+        let detail = '';
+        if (!r.ok) { try { detail = (await r.json()).description || ''; } catch { /* không phải JSON */ } }
+        results.push({ channel, ok: r.ok, error: r.ok ? null : `${r.status}${detail ? ` – ${detail}` : ''}` });
+      } catch (err) {
+        results.push({ channel, ok: false, error: err.name === 'TimeoutError' ? 'quá 8 giây không phản hồi' : err.message });
+      }
+    };
+    if (env.ALERT_WEBHOOK_URL) await run('webhook', env.ALERT_WEBHOOK_URL, { text, content: text });
+    if (env.ALERT_TELEGRAM_BOT_TOKEN && env.ALERT_TELEGRAM_CHAT_ID) {
+      await run('telegram', `https://api.telegram.org/bot${env.ALERT_TELEGRAM_BOT_TOKEN}/sendMessage`, { chat_id: env.ALERT_TELEGRAM_CHAT_ID, text });
+    }
+    return results;
+  }
+
   /** Gọi mỗi lượt scheduler (60s); tự giãn để chỉ kiểm tra 5 phút/lần. */
   async function alertTick({ force = false } = {}) {
     if (!force && now() - lastRun < CHECK_EVERY_MS) return null;
@@ -132,7 +154,7 @@ function createHealthMonitor({ db, llm, env = {}, fetchImpl = globalThis.fetch, 
     return { ...result, alerted: sent > 0 };
   }
 
-  return { check, alertTick, channels };
+  return { check, alertTick, channels, sendTest };
 }
 
 function describeAiError(kind) {

@@ -42,8 +42,9 @@
       const f = root.dataset.from || '';
       const t = root.dataset.to || '';
       const q = new URLSearchParams(Object.entries({ from: f, to: t }).filter(([, v]) => v));
-      const [s, u, miss] = await Promise.all([
+      const [s, u, miss, health] = await Promise.all([
         apiClient.get(`/api/admin/analytics/summary?${q}`), apiClient.get(`/api/admin/analytics/unanswered?${q}`), apiClient.get(`/api/admin/analytics/missing-docs?${q}`),
+        apiClient.get('/api/health/deep').catch(() => null), // có sự cố thì hiện cảnh báo ngay đầu trang Tổng quan
       ]);
       const byDay = new Map();
       for (const r of s.byDay) byDay.set(r.day, (byDay.get(r.day) || 0) + r.n);
@@ -54,7 +55,12 @@
       const heat = new Map(s.heatmap.map((h) => [`${h.dow}-${h.hour}`, h.n]));
       const maxHeat = Math.max(1, ...s.heatmap.map((h) => h.n));
 
+      const healthBanner = health && health.status && health.status !== 'ok'
+        ? el('div', { class: 'note mb-m', role: 'alert' }, el('strong', {}, health.status === 'down' ? 'Hệ thống đang có sự cố: ' : 'Cảnh báo hệ thống: '), (health.problems || []).join('; '),
+          el('span', { class: 'small' }, ' · chi tiết ở Cấu hình & nhật ký › Tình trạng hệ thống'))
+        : null;
       root.replaceChildren(
+        healthBanner,
         el('form', { class: 'toolbar', 'data-action': 'dash-range' },
           el('label', {}, 'Từ ngày', el('input', { type: 'date', name: 'from', value: s.range.from })),
           el('label', {}, 'Đến ngày', el('input', { type: 'date', name: 'to', value: s.range.to })),
