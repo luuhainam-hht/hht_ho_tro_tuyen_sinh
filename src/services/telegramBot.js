@@ -50,6 +50,17 @@ function createTelegramBot({ env, logger = console, fetchImpl = globalThis.fetch
   /** Xử lý một update; tách riêng để kiểm thử không cần mạng. */
   async function handleUpdate(u) {
     try {
+      // Bot vừa được thêm vào nhóm / kênh -> báo chat id để điền ALERT_TELEGRAM_CHAT_ID
+      const added = u.my_chat_member;
+      if (added && ['member', 'administrator'].includes(added.new_chat_member?.status) && added.chat?.type !== 'private') {
+        await sendMessage(added.chat.id, chatIdText(added.chat)).catch(() => null);
+        return;
+      }
+      // Gõ /chatid (hoặc /id) trong nhóm hay chat riêng -> trả lời chat id
+      if (u.message?.text && /^\/(chatid|id)(@\w+)?\s*$/i.test(u.message.text.trim())) {
+        await sendMessage(u.message.chat.id, chatIdText(u.message.chat));
+        return;
+      }
       if (u.message?.text && u.message.chat?.type === 'private') {
         const m = /^\/start(?:@\w+)?(?:\s+([A-Za-z0-9_-]{6,64}))?\s*$/.exec(u.message.text.trim());
         if (m && handlers.onStart) {
@@ -70,7 +81,7 @@ function createTelegramBot({ env, logger = console, fetchImpl = globalThis.fetch
   async function loop() {
     while (running) {
       try {
-        const updates = await call('getUpdates', { offset, timeout: 25, allowed_updates: ['message', 'callback_query'] }, { timeoutMs: 35_000 });
+        const updates = await call('getUpdates', { offset, timeout: 25, allowed_updates: ['message', 'callback_query', 'my_chat_member'] }, { timeoutMs: 35_000 });
         conflictLogged = false;
         for (const u of updates) {
           offset = u.update_id + 1;
@@ -101,6 +112,11 @@ function createTelegramBot({ env, logger = console, fetchImpl = globalThis.fetch
   const stop = () => { running = false; };
 
   return { enabled, call, botUsername, sendMessage, editMessage, start, stop, handleUpdate, setHandlers: (h) => { handlers = { ...handlers, ...h }; } };
+}
+
+function chatIdText(chat) {
+  const name = chat.title || chat.username || 'cuộc trò chuyện này';
+  return `🆔 Chat ID của ${name}: ${chat.id}\n\nMuốn nhận thông báo hệ thống HHT Tuyển sinh ở đây: đặt ALERT_TELEGRAM_CHAT_ID=${chat.id} trong .env và Environment trên Render, rồi khởi động lại.`;
 }
 
 const sleep = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?.(); });

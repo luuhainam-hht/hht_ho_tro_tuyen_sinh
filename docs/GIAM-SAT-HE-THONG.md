@@ -23,7 +23,7 @@ ALERT_WEBHOOK_URL=https://chat.googleapis.com/v1/spaces/.../messages?key=...&tok
 
 **Telegram**:
 1. Nhắn `@BotFather` lệnh `/newbot` và làm theo hướng dẫn để lấy token.
-2. Thêm bot vào nhóm vận hành (hoặc nhắn riêng cho bot), rồi lấy chat id qua `@userinfobot`. Id của nhóm thường bắt đầu bằng `-100`.
+2. Muốn nhận ở **nhóm**: thêm bot vào nhóm vận hành → bot tự trả lời *Chat ID* của nhóm (bắt đầu bằng `-100`); hoặc gõ `/chatid` trong nhóm. Muốn nhận **riêng**: lấy id cá nhân qua `@userinfobot` và nhắn Start cho bot trước. Nhận cả hai nơi: ghi cả hai, phân tách bằng dấu phẩy (`6964283955,-1001234567890`).
 
 ```
 ALERT_TELEGRAM_BOT_TOKEN=123456:ABC...

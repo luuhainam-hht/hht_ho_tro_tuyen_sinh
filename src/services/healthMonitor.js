@@ -108,7 +108,11 @@ function createHealthMonitor({ db, llm, env = {}, fetchImpl = globalThis.fetch, 
     // "text": Google Chat / Slack; "content": Discord (tối đa 2000 ký tự).
     if (env.ALERT_WEBHOOK_URL) await run('webhook', env.ALERT_WEBHOOK_URL, { text, content: text.slice(0, 1900) });
     if (env.ALERT_TELEGRAM_BOT_TOKEN && env.ALERT_TELEGRAM_CHAT_ID) {
-      await run('telegram', `https://api.telegram.org/bot${env.ALERT_TELEGRAM_BOT_TOKEN}/sendMessage`, { chat_id: env.ALERT_TELEGRAM_CHAT_ID, text, disable_web_page_preview: true });
+      // Nhiều nơi nhận: ALERT_TELEGRAM_CHAT_ID=6964283955,-1001234567890 (cá nhân + nhóm)
+      const ids = String(env.ALERT_TELEGRAM_CHAT_ID).split(/[,;\s]+/).filter(Boolean);
+      for (const id of ids) {
+        await run(ids.length > 1 ? `telegram ${id}` : 'telegram', `https://api.telegram.org/bot${env.ALERT_TELEGRAM_BOT_TOKEN}/sendMessage`, { chat_id: id, text, disable_web_page_preview: true });
+      }
     }
     results.filter((x) => !x.ok).forEach((x) => logger.warn(`[alert] gửi qua ${x.channel} lỗi: ${x.error}`));
     return results;
