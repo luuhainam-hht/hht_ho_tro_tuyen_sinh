@@ -15,6 +15,7 @@
 const { HttpError } = require('../../utils/httpError');
 const { sha256 } = require('../../utils/crypto');
 const { normalizeVi, keywords, coverage } = require('../../utils/textNormalize');
+const { unsupportedExistenceClaim, existenceObject } = require('./existenceCheck');
 const { vnToday } = require('../../utils/time');
 const { maskPii, forMatching } = require('../piiFilter');
 const { systemPromptFromConfig, buildUserPrompt, buildWebSearchPrompt, buildGeneralWebPrompt } = require('../ai/promptBuilder');
@@ -209,6 +210,10 @@ function createAnswerService({
       answer: parsed.answer, chunks: retrieval.chunks, allowedNumbers: [configService.get('HOTLINE')],
     });
     if (!checked.sufficient) return { ok: false, tokens: res, reason: 'Câu trả lời của AI chứa số liệu không có trong tài liệu nên bị loại' };
+    // "Trường có X không?" mà tài liệu không nhắc tới X thì không được trả lời "Có".
+    if (unsupportedExistenceClaim(question, parsed.answer, retrieval.chunks)) {
+      return { ok: false, insufficient: true, notMentioned: existenceObject(question).join(' '), tokens: res, reason: 'AI khẳng định điều tài liệu không nhắc tới nên bị loại' };
+    }
     return {
       ok: true,
       tokens: res,
@@ -253,7 +258,10 @@ function createAnswerService({
     // c) FAQ
     const { best, candidates } = await faqMatcher.match({ question, queryEmbedding, kbVersion });
     t.faq = { matched: Boolean(best), score: best?.score ?? null, candidates: candidates.slice(0, 3).map((c) => ({ question: c.faq.question, score: c.score })) };
-    if (best) {
+    // FAQ "Trường có ký túc xá không? -> Có…" không được dùng để trả lời "Ký túc xá có bể bơi không?".
+    const faqClaimsUnmentioned = best && unsupportedExistenceClaim(question, best.faq.answer, [{ title: best.faq.question, content: `${(best.faq.variants || []).join(' ')} ${best.faq.answer}` }]);
+    if (faqClaimsUnmentioned) t.faq.rejected = 'FAQ khẳng định "có" nhưng không nhắc tới đúng thứ được hỏi';
+    if (best && !faqClaimsUnmentioned) {
       const map = await sources(kbVersion);
       const citations = (best.faq.source_codes || []).map((code, i) => {
         const d = map.get(code);
@@ -333,6 +341,13 @@ function createAnswerService({
             if (web) return web;
           }
         }
+        if (out.notMentioned) {
+          // Không trích nguyên văn đoạn "gần giống" (vd. khu thể thao khi hỏi bể bơi) để khỏi gây hiểu nhầm là có.
+          return {
+            source: 'FALLBACK', answer: fallbackText().replace('cho câu hỏi này', `về "${out.notMentioned}"`),
+            citations: [], suggestions, topScore: retrieval.topScore, handoffSuggested: true, ...cls,
+          };
+        }
       } catch (err) {
         logger.warn('[answer] LLM lỗi, chuyển sang trích dẫn nguyên văn:', err.message);
         Object.assign(t.llm, { used: true, accepted: false, reason: describeLlmError(err) });
@@ -344,6 +359,12 @@ function createAnswerService({
     const score = (c) => c.cosine ?? ((c.weightedCoverage ?? c.coverage) + (c.headCoverage || 0));
     const bestChunk = [...retrieval.chunks].sort((a, b) => score(b) - score(a) || a.content.length - b.content.length)[0];
     const direct = directAnswer(bestChunk.content, question) || bestChunk.content;
+    if (unsupportedExistenceClaim(question, direct, retrieval.chunks)) {
+      return {
+        source: 'FALLBACK', answer: fallbackText().replace('cho câu hỏi này', `về "${existenceObject(question).join(' ')}"`),
+        citations: [], suggestions, topScore: retrieval.topScore, handoffSuggested: true, ...cls,
+      };
+    }
     const text = direct.length > EXTRACTIVE_MAX_CHARS ? `${direct.slice(0, EXTRACTIVE_MAX_CHARS)}…` : direct;
     return {
       source: 'RAG', answerMode: 'EXTRACTIVE', answer: text,

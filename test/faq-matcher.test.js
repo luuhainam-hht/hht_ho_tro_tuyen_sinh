@@ -49,3 +49,16 @@ test('Câu ngoài phạm vi không khớp FAQ nào', async () => {
     assert.equal((await m.match({ question: q, kbVersion: 1 })).best, null, q);
   }
 });
+
+test('Có vector: FAQ trùng đúng từ khóa thắng FAQ chỉ gần nghĩa chung chung', async () => {
+  const rows = [
+    { id: 1, question: 'Trường HHT là trường công lập hay tư thục?', variants: ['Trường công hay tư?'], answer: 'Công lập', embedding: [0.85, Math.sqrt(1 - 0.85 ** 2), 0] },
+    { id: 2, question: 'Lịch sử thành lập trường?', variants: [], answer: 'Từ 2010', embedding: [0.9, 0, Math.sqrt(1 - 0.81)] },
+  ];
+  const db = { query: async () => ({ rows }) };
+  const configService = { get: (k) => ({ CURRENT_ADMISSION_YEAR: 2026, FAQ_LEXICAL_MATCH_SCORE: 0.62, FAQ_MATCH_SCORE: 0.85 })[k] };
+  const m = createFaqMatcher({ db, configService });
+  const { best } = await m.match({ question: 'Trường HHT là trường công hay tư?', queryEmbedding: [1, 0, 0], kbVersion: 1 });
+  assert.equal(best.faq.id, 1);
+  assert.equal(best.rank, undefined);
+});

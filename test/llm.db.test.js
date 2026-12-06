@@ -11,13 +11,14 @@ let ctx; let app; let mode = 'good';
 const transport = createFakeTransport({
   responder: (req) => {
     if (req.search) {
-      if (mode === 'web-none') return { text: 'KHONG_TIM_THAY', webSources: [] };
+      if (mode === 'web-none' || mode === 'claim') return { text: 'KHONG_TIM_THAY', webSources: [] };
       if (mode === 'web-nosource') return { text: 'Trường có hồ bơi 50m mở cửa cả năm cho sinh viên.', webSources: [] };
       return { text: 'Trường có sân bóng đá và nhà thi đấu đa năng cho sinh viên luyện tập thể thao.', webSources: [{ title: 'hht.edu.vn', url: 'https://hht.edu.vn/the-thao' }] };
     }
     if (['insufficient', 'web', 'web-none', 'web-nosource'].includes(mode)) return { answer: '', citations: [], insufficient: true };
     if (mode === 'invented') return { answer: 'Học phí ngành này là 9.999.000 đồng/tháng [1].', citations: [1], intent: 'HOC_PHI', topics: ['HOC_PHI'], major_codes: [], insufficient: false };
     if (mode === 'garbage') return 'không phải JSON';
+    if (mode === 'claim') return { answer: 'Có. Sinh viên được sinh hoạt tại ký túc xá và khu liên hợp thể thao [1].', citations: [1], intent: 'KTX', topics: ['KTX'], major_codes: [], insufficient: false };
     return { answer: 'Hồ sơ của bộ đội xuất ngũ cần Thẻ học nghề bản gốc và Quyết định xuất ngũ bản công chứng [1].', citations: [1], intent: 'HO_SO', topics: ['HO_SO', 'DOI_TUONG_DAC_BIET'], major_codes: [], insufficient: false };
   },
   failKeys: new Set(['fake-key-1']),
@@ -110,4 +111,24 @@ test('vượt ngân sách token/ngày -> không gọi LLM nữa nhưng vẫn tr�
   const r = await ask('Thông tin về quyết định xuất ngũ khi nộp hồ sơ nhập học ở trường');
   assert.equal(transport.calls.generate, before);
   assert.notEqual(r.answerMode, 'LLM');
+});
+
+test('Hỏi "có X không" mà tài liệu không nhắc tới X -> không được trả lời "Có" (dù AI khẳng định)', async () => {
+  await ctx.c.configService.update('DAILY_TOKEN_BUDGET', '100000000', { actorId: null, ip: null });
+  mode = 'claim';
+  const before = transport.calls.generate;
+  const r = await ask('Khu liên hợp thể thao ở ký túc xá có bể bơi không?');
+  mode = 'good';
+  assert.ok(transport.calls.generate > before, 'AI phải được gọi thì phép thử mới có ý nghĩa');
+  assert.doesNotMatch(r.answer, /^Có/);
+  assert.notEqual(r.answerMode, 'LLM');
+  assert.equal(r.source, 'FALLBACK');
+  assert.match(r.answer, /bể bơi/);
+});
+
+test('Không có AI (trích nguyên văn) cũng không trích đoạn "Có…" cho thứ tài liệu không nhắc tới', async () => {
+  await ctx.c.configService.update('DAILY_TOKEN_BUDGET', '1', { actorId: null, ip: null });
+  const r = await ask('Khu liên hợp thể thao ở ký túc xá có hồ bơi không?');
+  assert.doesNotMatch(r.answer, /^Có/);
+  assert.equal(r.source, 'FALLBACK');
 });

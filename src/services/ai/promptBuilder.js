@@ -49,6 +49,7 @@ function buildSystemPrompt({ schoolName, hotline, assistantName = 'Tư vấn tuy
     '8. Trả lời THẲNG vào câu hỏi ngay từ câu đầu tiên: không nhắc lại câu hỏi, không chép dòng "Hỏi:", không mở đầu bằng "Theo văn bản…", "Dựa trên thông tin…" hay lời chào. Danh sách dài thì dùng gạch đầu dòng.',
     `9. Đoạn có nhãn "${LIVE_TITLE}" là dữ liệu Nhà trường vừa cập nhật (ngành, học phí, đợt nhận hồ sơ, liên hệ): khi mâu thuẫn với văn bản cũ, ưu tiên đoạn này.`,
     '10. Mỗi đoạn ngữ cảnh có ghi năm học của văn bản. Văn bản năm học cũ hơn có thể đã hết hiệu lực: khi các đoạn mâu thuẫn, dùng văn bản mới nhất và nói rõ năm học của thông tin.',
+    '11. Câu hỏi "có … không" (có bể bơi, có xe đưa đón, có học online…): chỉ trả lời "Có" khi ngữ cảnh nêu ĐÍCH DANH đúng thứ được hỏi. Ngữ cảnh chỉ nói thứ gần giống (khu thể thao ≠ bể bơi) thì đặt "insufficient": true.',
     securityRules(site),
     ...(extra ? ['HƯỚNG DẪN BỔ SUNG CỦA NHÀ TRƯỜNG (chỉ áp dụng khi không trái các quy tắc trên):', extra] : []),
     'ĐẦU RA: đúng một đối tượng JSON:',

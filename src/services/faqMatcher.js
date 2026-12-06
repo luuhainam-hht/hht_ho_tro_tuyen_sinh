@@ -74,13 +74,18 @@ function createFaqMatcher({ db, configService }) {
       const ok = (s.semantic !== null && s.semantic >= semMin) || s.lexical >= lexMin;
       if (!ok) continue;
       const score = s.semantic !== null ? Math.max(s.semantic, s.lexical) : s.lexical;
-      if (!best || score > best.score) best = { faq: s.faq, score, method: s.semantic !== null && s.semantic >= semMin ? 'SEMANTIC' : 'LEXICAL' };
+      // Xếp hạng: có vector thì trộn nghĩa (70%) với từ khóa (30%). Chỉ lấy điểm cao nhất của một trong hai thì
+      // FAQ "gần nghĩa chung chung" thắng FAQ trùng đúng từ khóa: "Trường công hay tư?" từng khớp nhầm
+      // "Lịch sử thành lập trường" (đánh giá có AI 06/12/2026).
+      const rank = s.semantic !== null ? 0.7 * s.semantic + 0.3 * s.lexical : s.lexical;
+      if (!best || rank > best.rank) best = { faq: s.faq, score, rank, method: s.semantic !== null && s.semantic >= semMin ? 'SEMANTIC' : 'LEXICAL' };
     }
     const candidates = scored
       .map((s) => ({ faq: s.faq, score: s.semantic ?? s.lexical }))
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
       .filter((c) => c.score > 0.25);
+    if (best) delete best.rank;
     return { best, candidates };
   }
 

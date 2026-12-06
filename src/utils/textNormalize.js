@@ -60,4 +60,4 @@ function coverage(queryTokens, docNorm) {
   return queryTokens.filter((t) => words.has(t)).length / queryTokens.length;
 }
 
-module.exports = { normalizeVi, keywords, features, setCosine, coverage, stripDiacritics: strip };
+module.exports = { normalizeVi, keywords, features, setCosine, coverage, stripDiacritics: strip, ACCENTED_STOPWORDS };
