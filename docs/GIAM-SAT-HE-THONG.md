@@ -104,6 +104,10 @@ npm run load -- --users 300 --seconds 60       # nhiều hơn
 npm run load -- --url https://<máy thử nghiệm> --users 200
 ```
 
+Trên PowerShell, `npm` có thể bỏ mất `--` → dùng dạng số trơn: `npm run load 200 60` (200 người, 60 giây). Chạy máy chủ trước ở cửa sổ khác (`npm start`), công cụ báo rõ nếu chưa chạy.
+
+Máy chủ local dùng CSDL đám mây (Neon) thì mỗi lượt đi–về CSDL tốn 20–300 ms tùy mạng, nên đo trên máy cá nhân chậm hơn trên Render (Render và Neon cùng trung tâm dữ liệu). Mỗi câu hỏi của thí sinh nay chỉ cần **3 lượt** đi–về CSDL (trước 12): đọc phiên + phiên bản kho + token trong 1 câu, ghi hỏi–đáp trong 1 câu. Vector câu hỏi được nhớ 6 giờ nên câu hỏi lặp lại không tốn lượt embed của AI (gói miễn phí Gemini ~100 lượt/phút).
+
 Mỗi "người" mở trang chủ → xem thông tin → mở khung chat → hỏi 1 câu → đọc 0,5–2 giây → lặp lại. Kết quả in thời gian phản hồi p50/p95/p99 và tỉ lệ lỗi; đạt khi lỗi < 1% và p95 < 2 giây.
 
 Kết quả đo 12/2026 (máy 2 nhân, máy chủ và công cụ đo chạy chung, câu hỏi có trong Hỏi đáp, không gọi AI):

@@ -10,6 +10,12 @@ async function createSession(c, { id, channel, visitorHash, externalRef = null }
 }
 
 const findSession = async (c, id) => (await c.query('SELECT * FROM chat_sessions WHERE id = ?', [id])).rows[0] || null;
+/** Phiên chat + phiên bản kho tri thức + token AI đã dùng trong ngày – gộp 3 câu đọc thành 1 lượt đi–về CSDL. */
+const findSessionWithContext = async (c, id, day) => (await c.query(
+  `SELECT s.*, (SELECT kb_version FROM v_kb_version) AS kb_version,
+          COALESCE((SELECT tokens_in + tokens_out FROM token_usage_daily WHERE day = ?), 0)::bigint AS tokens_used
+     FROM chat_sessions s WHERE s.id = ?`, [day, id],
+)).rows[0] || null;
 
 async function insertMessage(c, m) {
   const { rows } = await c.query(
@@ -20,6 +26,29 @@ async function insertMessage(c, m) {
       m.citedChunkIds ?? [], m.faqId ?? null, m.topScore ?? null, m.latencyMs ?? null, m.tokensIn ?? 0, m.tokensOut ?? 0],
   );
   await c.query('UPDATE chat_sessions SET last_at = now(), message_count = message_count + 1 WHERE id = ?', [m.sessionId]);
+  return rows[0];
+}
+
+/**
+ * Ghi 1 lượt hỏi–đáp trong MỘT câu lệnh (2 dòng tin + cập nhật phiên): 1 lượt đi–về CSDL thay vì 6
+ * (BEGIN, 2×INSERT, 2×UPDATE, COMMIT). Với CSDL đám mây (Neon) mỗi lượt đi–về 20–300 ms nên đây là phần
+ * chậm nhất khi đông người hỏi. Câu lệnh đơn vẫn nguyên tử; VALUES nhiều dòng giữ đúng thứ tự id (hỏi trước, đáp sau).
+ */
+async function insertExchange(c, user, reply) {
+  const cols = (m) => [m.sessionId, m.role, m.content, m.source ?? null, m.answerMode ?? null, m.intent ?? null, m.topics ?? [], m.majorCodes ?? [],
+    m.citedChunkIds ?? [], m.faqId ?? null, m.topScore ?? null, m.latencyMs ?? null, m.tokensIn ?? 0, m.tokensOut ?? 0];
+  const row = '(?::uuid, ?, ?, ?, ?, ?, ?::text[], ?::text[], ?::bigint[], ?::bigint, ?::real, ?::int, ?::int, ?::int)';
+  const { rows } = await c.query(
+    `WITH ins AS (
+       INSERT INTO chat_messages (session_id, role, content, source, answer_mode, intent, topics, major_codes, cited_chunk_ids,
+                                  faq_id, top_score, latency_ms, tokens_in, tokens_out)
+       VALUES ${row}, ${row} RETURNING id, role, created_at
+     ), upd AS (
+       UPDATE chat_sessions SET last_at = now(), message_count = message_count + 2 WHERE id = ?::uuid
+     )
+     SELECT id, created_at FROM ins WHERE role = 'ASSISTANT'`,
+    [...cols(user), ...cols(reply), user.sessionId],
+  );
   return rows[0];
 }
 
@@ -55,4 +84,5 @@ async function anonymizeOlderThan(c, days) {
   return res.rowCount;
 }
 
-module.exports = { createSession, findSession, insertMessage, recentHistory, rate, listUnclassified, setClassification, anonymizeOlderThan };
+module.exports = {
+  insertExchange, findSessionWithContext, createSession, findSession, insertMessage, recentHistory, rate, listUnclassified, setClassification, anonymizeOlderThan };

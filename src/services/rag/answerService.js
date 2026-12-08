@@ -102,22 +102,59 @@ function createAnswerService({
   const fallbackText = () => `Hiện chưa có thông tin chính thức cho câu hỏi này. Bạn vui lòng gọi hotline ${configService.get('HOTLINE')} `
     + `hoặc bấm "Gửi câu hỏi cho cán bộ" để được trả lời trực tiếp.`;
 
-  async function budgetLeft() {
+  /** pre (tùy chọn): số liệu đã lấy sẵn cùng câu đọc phiên chat (answer) -> khỏi hỏi CSDL thêm lượt nữa. */
+  async function budgetLeft(pre = null) {
     const budget = configService.get('DAILY_TOKEN_BUDGET');
     if (budget <= 0) return false;
     try {
-      return (await tokenUsageRepository.totalForDay(db, vnToday())) < budget;
+      const used = pre?.tokensUsed ?? await tokenUsageRepository.totalForDay(db, vnToday());
+      return used < budget;
     } catch { return false; }
   }
 
+  /**
+   * Vector câu hỏi: nhớ sẵn (LRU 2.000 câu, 6 giờ) + gộp các lượt hỏi trùng đang chờ thành 1 lần gọi.
+   * Thí sinh hỏi lặp lại rất nhiều ("học phí bao nhiêu", "trường ở đâu"): không tốn lượt embed của AI cho mỗi lần hỏi –
+   * gói miễn phí Gemini chỉ ~100 lượt embed/phút, mùa cao điểm dễ cạn. Lỗi embed (hết hạn mức…) chỉ ghi log
+   * 1 lần/phút kèm số lần lỗi, không làm ngập log; câu hỏi vẫn được trả lời bằng tìm kiếm từ khóa.
+   */
+  const EMBED_CACHE_MAX = 2000;
+  const EMBED_TTL_MS = 6 * 3600_000;
+  const embedCache = new Map(); // khóa -> { v, at }
+  const embedInflight = new Map(); // khóa -> Promise
+  let embedFailLog = { at: 0, suppressed: 0 };
+  function embedKey(text) {
+    return `${configService.get('EMBEDDING_MODEL')}|${configService.get('EMBEDDING_DIM')}|${String(text).normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim()}`;
+  }
   async function safeEmbedQuery(text) {
-    try {
-      const [v] = await llm.embed([text], 'RETRIEVAL_QUERY');
-      return v;
-    } catch (err) {
-      logger.warn('[answer] embed câu hỏi lỗi, dùng tìm kiếm từ khóa:', err.message);
-      return null;
+    const key = embedKey(text);
+    const hit = embedCache.get(key);
+    if (hit && Date.now() - hit.at < EMBED_TTL_MS) {
+      embedCache.delete(key); embedCache.set(key, hit); // làm mới thứ tự LRU
+      return hit.v;
     }
+    if (embedInflight.has(key)) return embedInflight.get(key);
+    const p = (async () => {
+      try {
+        const [v] = await llm.embed([text], 'RETRIEVAL_QUERY');
+        if (v) {
+          embedCache.set(key, { v, at: Date.now() });
+          if (embedCache.size > EMBED_CACHE_MAX) embedCache.delete(embedCache.keys().next().value);
+        }
+        return v;
+      } catch (err) {
+        if (Date.now() - embedFailLog.at > 60_000) {
+          const more = embedFailLog.suppressed ? ` (+${embedFailLog.suppressed} lần lỗi tương tự trong phút trước)` : '';
+          logger.warn(`[answer] embed câu hỏi lỗi, dùng tìm kiếm từ khóa: ${String(err.message).split('\n')[0].slice(0, 180)}${more}`);
+          embedFailLog = { at: Date.now(), suppressed: 0 };
+        } else embedFailLog.suppressed += 1;
+        return null;
+      } finally {
+        embedInflight.delete(key);
+      }
+    })();
+    embedInflight.set(key, p);
+    return p;
   }
 
   function chunkCitation(c, n) {
@@ -229,7 +266,7 @@ function createAnswerService({
    * dryRun: trang quản trị thử câu hỏi -> không đọc/ghi bộ nhớ đệm, không lấy lịch sử phiên.
    * trace: object nhận chi tiết từng bước (điểm FAQ, đoạn tài liệu, mô hình, lý do không dùng AI).
    */
-  async function compose({ sessionId, question, majorContext, dryRun = false, trace = null }) {
+  async function compose({ sessionId, question, majorContext, dryRun = false, trace = null, pre = null }) {
     const t = trace || {};
     // Bảo mật: câu hỏi dò bí mật/prompt injection -> từ chối ngay, không gửi cho AI, không tra Internet.
     if (securityGuard.detectSecretProbe(question)) {
@@ -239,7 +276,7 @@ function createAnswerService({
     const cls = classifier.classify(question);
     const rule = ruleAssistant.tryAnswer(question);
     t.rule = Boolean(rule);
-    const budgetOk = await budgetLeft();
+    const budgetOk = await budgetLeft(pre);
     const llmOn = llm.available() && budgetOk;
     t.llm = { enabled: llm.enabled(), keys: llm.keyCount(), budgetOk, used: false };
     if (rule) {
@@ -251,7 +288,7 @@ function createAnswerService({
       return { source: 'RULE', answer: rule.answer, citations: [], intent: rule.intent, topics: [], majorCodes: [] };
     }
 
-    const kbVersion = await kbDocumentRepository.kbVersion(db);
+    const kbVersion = pre?.kbVersion ?? await kbDocumentRepository.kbVersion(db);
     const queryEmbedding = llmOn && geminiOn() ? await safeEmbedQuery(question) : null;
     t.vectorSearch = Boolean(queryEmbedding);
 
@@ -382,7 +419,8 @@ function createAnswerService({
 
   async function answer({ sessionId, message, majorCode = null }) {
     const startedAt = Date.now();
-    const session = await chatRepository.findSession(db, sessionId);
+    // 1 lượt đi–về CSDL lấy luôn: phiên chat + phiên bản kho tri thức + token đã dùng hôm nay (trước đây 3 lượt).
+    const session = await chatRepository.findSessionWithContext(db, sessionId, vnToday());
     if (!session) throw new HttpError(404, 'Phiên trò chuyện không tồn tại, vui lòng tải lại trang');
     const { masked } = maskPii(message);
     let majorContext = null;
@@ -393,7 +431,7 @@ function createAnswerService({
 
     let reply;
     try {
-      reply = await compose({ sessionId, question: forMatching(masked) || masked, majorContext });
+      reply = await compose({ sessionId, question: forMatching(masked) || masked, majorContext, pre: { kbVersion: session.kb_version, tokensUsed: Number(session.tokens_used) } });
       reply = secure(reply);
     } catch (err) {
       // Lỗi bất ngờ (DB chập chờn…): vẫn trả lời lịch sự, không lộ lỗi kỹ thuật.
@@ -404,17 +442,14 @@ function createAnswerService({
 
     let messageId = null;
     try {
-      messageId = await db.withTransaction(async (c) => {
-        await chatRepository.insertMessage(c, {
-          sessionId, role: 'USER', content: masked, intent: reply.intent, topics: reply.topics, majorCodes: reply.majorCodes,
-        });
-        const saved = await chatRepository.insertMessage(c, {
-          sessionId, role: 'ASSISTANT', content: reply.answer, source: reply.source, answerMode: reply.answerMode ?? null,
-          intent: reply.intent, topics: reply.topics, majorCodes: reply.majorCodes, citedChunkIds: reply.citedChunkIds ?? [],
-          faqId: reply.faqId ?? null, topScore: reply.topScore ?? null, latencyMs, tokensIn: reply.tokensIn ?? 0, tokensOut: reply.tokensOut ?? 0,
-        });
-        return Number(saved.id);
+      const saved = await chatRepository.insertExchange(db, {
+        sessionId, role: 'USER', content: masked, intent: reply.intent, topics: reply.topics, majorCodes: reply.majorCodes,
+      }, {
+        sessionId, role: 'ASSISTANT', content: reply.answer, source: reply.source, answerMode: reply.answerMode ?? null,
+        intent: reply.intent, topics: reply.topics, majorCodes: reply.majorCodes, citedChunkIds: reply.citedChunkIds ?? [],
+        faqId: reply.faqId ?? null, topScore: reply.topScore ?? null, latencyMs, tokensIn: reply.tokensIn ?? 0, tokensOut: reply.tokensOut ?? 0,
       });
+      messageId = Number(saved.id);
       broadcast('QUESTION_LOGGED', { source: reply.source, topics: reply.topics, majorCodes: reply.majorCodes, latencyMs, question: masked.slice(0, 200) });
     } catch (err) {
       logger.warn('[answer] không ghi được log hội thoại:', err.message);
