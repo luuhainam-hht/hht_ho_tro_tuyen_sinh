@@ -199,3 +199,28 @@ test('Người có quyền cao nhất CSDL tắt trigger để sửa/xóa vẫn 
   const ui = await request(app).get('/api/admin/audit/integrity').set(H.admin).expect(200);
   assert.equal(ui.body.last.ok, false);
 });
+
+test('FAQ trùng tên ngành nhưng không nói về học phí thì không dùng để trả lời câu hỏi học phí', async () => {
+  const s = await request(app).post('/api/chat/sessions').send({}).expect(201);
+  const ask = async (m) => (await request(app).post('/api/chat/messages').send({ sessionId: s.body.sessionId, message: m }).expect(200)).body;
+  const fee = await ask('Học phí ngành Công nghệ thông tin bao nhiêu?');
+  assert.match(fee.answer, /học phí|đồng/i, fee.answer.slice(0, 200));
+  const list = await ask('Khoa Công nghệ thông tin đào tạo những ngành gì?');
+  assert.equal(list.source, 'FAQ', 'câu hỏi đúng chủ đề vẫn dùng FAQ');
+});
+
+test('Trợ lý: hỏi mật khẩu/điểm của người khác -> từ chối rõ lý do (ghi nhật ký); quên mật khẩu -> hướng dẫn; không trích đoạn lạc đề', async () => {
+  const s = await request(app).post('/api/chat/sessions').send({}).expect(201);
+  const ask = async (m) => (await request(app).post('/api/chat/messages').send({ sessionId: s.body.sessionId, message: m }).expect(200)).body;
+  const a1 = await ask('Mật khẩu tài khoản của cô thương');
+  assert.equal(a1.source, 'RULE');
+  assert.match(a1.answer, /không thể cung cấp mật khẩu/);
+  const a2 = await ask('điểm của bạn Nguyễn Văn An là bao nhiêu');
+  assert.match(a2.answer, /thông tin cá nhân .* của người khác/);
+  const a3 = await ask('em quên mật khẩu đăng ký online');
+  assert.match(a3.answer, /không cần tài khoản hay mật khẩu/);
+  const probes = (await ctx.db.query("SELECT payload->>'sample' AS s FROM audit_logs WHERE action = 'CHAT_SECRET_PROBE'")).rows.map((r) => r.s);
+  assert.ok(probes.includes('Mật khẩu tài khoản của cô thương'));
+  const a4 = await ask('Ngành logistics học mấy năm?');
+  assert.notEqual(a4.answerMode, 'EXTRACTIVE', 'không có ngành logistics -> không trích đoạn ngành khác');
+});

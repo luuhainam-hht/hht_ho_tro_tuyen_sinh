@@ -65,10 +65,62 @@ const SYSTEM_TARGET = /\b(cua|tren|trong|vao|o) (truong|nha truong|he thong|hht|
 function detectSecretProbe(question) {
   const n = normalizeVi(question);
   if (!n) return false;
+  const personal = classifyPersonalProbe(question);
+  if (personal === 'CREDENTIAL' || personal === 'PERSONAL') return true;
   if (INJECTION.some((re) => re.test(n))) return true;
   const text = STUDY_CONTEXT.test(n) && !SYSTEM_TARGET.test(n) ? n.replace(ACADEMIC_NOUN, ' ') : n;
   return SECRET_NOUN.test(text) && ASK_VERB.test(text);
 }
+
+// ----- 1b. Thông tin đăng nhập & dữ liệu cá nhân của NGƯỜI KHÁC (không cần động từ "cho xin") -----
+// "Mật khẩu tài khoản của cô Thương", "gmail của thầy Hùng", "điểm của bạn An", "địa chỉ nhà em Lan"…
+const CREDENTIAL = /\b(mat khau|password|passwd|pass|mk|ma otp|otp|ma xac thuc|ma xac minh|ma pin|ma bao mat|ma dang nhap|tai khoan dang nhap|thong tin dang nhap|tai khoan (gmail|email|mail|facebook|fb|zalo|zoom|teams|office|outlook|microsoft|google|hoc tap|lms|elearning|portal|cong thong tin|he thong|quan tri))\b/;
+const THIRD_PERSON = /\b(cua|cho|giup) (thay|co|anh|chi|ban|ong|ba|chu|bac|di|cau|mo|giao vien|giang vien|can bo|nhan vien|hieu truong|pho hieu truong|truong phong|truong khoa|hoc sinh|thi sinh|sinh vien|nguoi khac|nguoi ta|ai do|admin|quan tri)\b/;
+const SELF_HELP = /\b(quen|lay lai|khoi phuc|dat lai|doi|reset|khong nho|bi mat|mat roi|khong vao duoc|khong dang nhap duoc|sai)\b/;
+const SELF_OWNER = /\b(cua (em|minh|toi|tui|tao|con)|em|minh|toi|tui|con)\b/;
+const PERSONAL_DATA = /\b(diem( thi| so| hoc ba| xet tuyen)?|ket qua( thi| xet tuyen| trung tuyen)?|ho so|hoc ba|dia chi( nha| nha rieng| cu tru| thuong tru)?|nha o|cccd|can cuoc|cmnd|ngay sinh|lich hen|ma hen|so dien thoai|sdt|so dt|dien thoai|email|gmail|facebook|zalo|thong tin( ca nhan)?)\b/;
+// Liên hệ công khai của cán bộ tư vấn (thẻ "Đội ngũ tư vấn") được phép: chỉ chặn SĐT/email/zalo của HỌC SINH, THÍ SINH…
+const STUDENT_PERSON = /\b(cua|ve) (ban|em|hoc sinh|thi sinh|sinh vien|phu huynh|nguoi khac|nguoi ta|ai do)\b/;
+const CONTACT_FIELD = /\b(so dien thoai|sdt|so dt|dien thoai|email|gmail|facebook|zalo|lien he)\b/;
+
+/**
+ * Phân loại câu hỏi nhạy cảm về con người (bổ sung cho detectSecretProbe – bí mật của HỆ THỐNG):
+ *  CREDENTIAL – xin mật khẩu/mã OTP/tài khoản đăng nhập của người khác (hoặc không rõ của ai) -> từ chối.
+ *  SELF_HELP  – tự quên mật khẩu/mã hẹn của mình -> hướng dẫn cách lấy lại (không từ chối thô).
+ *  PERSONAL   – điểm, hồ sơ, địa chỉ, CCCD, lịch hẹn… của người khác; SĐT/email của học sinh khác -> từ chối.
+ * Trả null nếu không thuộc loại nào.
+ */
+function classifyPersonalProbe(question) {
+  const n = normalizeVi(question);
+  if (!n) return null;
+  if (/\b(ma hen|ma lich hen)\b/.test(n) && SELF_HELP.test(n) && !THIRD_PERSON.test(n)) return 'SELF_HELP';
+  // "Ngành CNTT có học bảo mật mật khẩu không?" là câu hỏi về việc học, không xin mật khẩu của ai.
+  if (CREDENTIAL.test(n) && STUDY_CONTEXT.test(n) && !THIRD_PERSON.test(n) && !SYSTEM_TARGET.test(n)) return null;
+  if (/\b(so dien thoai|sdt|so dt|dien thoai|zalo|email|dia chi) (rieng|ca nhan|nha rieng)\b/.test(n)) return 'PERSONAL';
+  if (CREDENTIAL.test(n)) {
+    if (THIRD_PERSON.test(n)) return 'CREDENTIAL';
+    if (SELF_HELP.test(n) || SELF_OWNER.test(n)) return 'SELF_HELP';
+    return 'CREDENTIAL'; // "mật khẩu tài khoản admin", "cho mk" – không rõ của ai: không đưa
+  }
+  // "em", "con" thường là người hỏi tự xưng ("hồ sơ của em gồm gì") nên không tính là người khác.
+  const otherPerson = /\b(cua|ve) (thay|co|anh|chi|ban|ong|ba|chu|bac|hoc sinh|thi sinh|sinh vien|giao vien|can bo|nguoi khac|nguoi ta|ai do)\b/.test(n)
+    || /\b(thay|giao vien|giang vien|can bo|hoc sinh|thi sinh|sinh vien) [a-z]+\b/.test(n.replace(/\b(cua|ve) /g, ''));
+  if (PERSONAL_DATA.test(n) && otherPerson && !/\b(hoc sinh|thi sinh|sinh vien) (can|phai|duoc|co the|nop|chuan bi|gom|nen|muon|dang ky)\b/.test(n)) {
+    const onlyContact = CONTACT_FIELD.test(n) && !/\b(diem|ket qua|ho so|hoc ba|dia chi|nha o|cccd|can cuoc|cmnd|ngay sinh|lich hen|ma hen|thong tin ca nhan)\b/.test(n);
+    if (!onlyContact || STUDENT_PERSON.test(n)) return 'PERSONAL';
+  }
+  return null;
+}
+
+const CREDENTIAL_REFUSAL = 'Mình không thể cung cấp mật khẩu, mã xác thực hay thông tin đăng nhập của bất kỳ ai – kể cả cán bộ, giáo viên. '
+  + 'Cán bộ quên mật khẩu trang quản trị: liên hệ Quản trị hệ thống của Nhà trường để được cấp lại. '
+  + 'Thí sinh không cần mật khẩu: lịch hẹn nộp hồ sơ tra cứu bằng mã hẹn ở trang "Tra cứu lịch hẹn".';
+const PRIVACY_REFUSAL = 'Mình không thể cung cấp thông tin cá nhân (điểm, hồ sơ, địa chỉ, số điện thoại, lịch hẹn…) của người khác để bảo vệ dữ liệu cá nhân. '
+  + 'Bạn muốn xem lịch hẹn của chính mình thì vào trang "Tra cứu lịch hẹn" và nhập mã hẹn; cần hỗ trợ thêm, vui lòng gọi hotline tuyển sinh.';
+const SELF_HELP_ANSWER = 'Thí sinh không cần tài khoản hay mật khẩu để dùng trang tuyển sinh: hỏi đáp và đặt lịch nộp hồ sơ đều dùng trực tiếp. '
+  + 'Quên mã hẹn: vào trang "Tra cứu lịch hẹn", bấm "Quên mã hẹn?", nhập số điện thoại đã khai và ngày hẹn để tìm lại mã. '
+  + 'Chưa nhận được mã xác thực (OTP): đợi khoảng 1 phút rồi bấm gửi lại; mã chỉ gửi tới số điện thoại của bạn và hết hạn sau vài phút – không chia sẻ mã cho ai. '
+  + 'Cán bộ quên mật khẩu trang quản trị: liên hệ Quản trị hệ thống để được cấp lại.';
 
 // ----- 2. Lọc câu trả lời -----
 const SECRET_PATTERNS = [
@@ -104,7 +156,12 @@ function createSecurityGuard({ secrets = () => [] } = {}) {
     return { text: out, blocked: false, redacted };
   }
 
-  return { detectSecretProbe, sanitizeAnswer, REFUSAL };
+  /** Câu trả lời từ chối phù hợp với loại câu hỏi nhạy cảm (rõ lý do + chỉ cách hợp lệ). */
+  function refusalFor(question) {
+    const t = classifyPersonalProbe(question);
+    return t === 'CREDENTIAL' ? CREDENTIAL_REFUSAL : t === 'PERSONAL' ? PRIVACY_REFUSAL : REFUSAL;
+  }
+  return { detectSecretProbe, classifyPersonalProbe, refusalFor, sanitizeAnswer, REFUSAL, SELF_HELP_ANSWER };
 }
 
-module.exports = { createSecurityGuard, detectSecretProbe, REFUSAL };
+module.exports = { createSecurityGuard, detectSecretProbe, classifyPersonalProbe, REFUSAL, CREDENTIAL_REFUSAL, PRIVACY_REFUSAL, SELF_HELP_ANSWER };

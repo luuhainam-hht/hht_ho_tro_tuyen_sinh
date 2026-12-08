@@ -84,6 +84,49 @@ function directAnswer(content, question) {
   return text.replace(/^Hỏi:.*\n/gm, '').replace(/^Đáp:\s*/gm, '').trim();
 }
 
+/**
+ * Khía cạnh cụ thể của câu hỏi (học phí, điểm chuẩn, thời gian học…): FAQ được chọn phải nhắc tới khía cạnh đó
+ * (ở câu hỏi, biến thể hoặc câu trả lời), nếu không thì FAQ chỉ trùng chủ đề chứ không trả lời đúng câu hỏi.
+ * So trên chữ đã bỏ dấu để "hoc phi" / "học phí" như nhau.
+ */
+const ASPECTS = [
+  ['học phí', /\b(hoc phi|chi phi|bao nhieu tien|kinh phi|le phi|tien hoc|mien giam)\b/, /\b(hoc phi|chi phi|kinh phi|le phi|dong|vnd|tien|mien|giam|ho tro)\b/],
+  ['điểm chuẩn / điều kiện xét tuyển', /\b(diem chuan|diem san|bao nhieu diem|may diem|diem xet)\b/, /\b(diem|xet tuyen|hoc ba|dieu kien)\b/],
+  ['thời gian học', /\b(hoc may nam|hoc bao lau|may nam|bao nhieu nam|thoi gian dao tao|thoi gian hoc)\b/, /\b(nam|thang|thoi gian|hoc ky)\b/],
+  ['học bổng', /\bhoc bong\b/, /\bhoc bong\b/],
+  ['việc làm / lương', /\b(viec lam|xin viec|luong|thu nhap|ra truong lam gi)\b/, /\b(viec lam|luong|thu nhap|doanh nghiep|lam viec|vi tri)\b/],
+];
+/** Dòng nào trong đoạn trích nói về khía cạnh được hỏi (để trả lời đúng trọng tâm khi không có AI). */
+const ASPECT_LINE = {
+  'học phí': /\b(hoc phi|mien|ho tro|dong thang|dong)\b/,
+  'điểm chuẩn / điều kiện xét tuyển': /\b(diem|xet tuyen|hoc ba)\b/,
+  'thời gian học': /\bthoi gian (hoc|dao tao)\b|\b(khoang )?\d+(,\d+)? nam\b|\bhoc ky\b/,
+  'học bổng': /\bhoc bong\b/,
+  'việc làm / lương': /\b(viec lam|luong|thu nhap|vi tri|doanh nghiep)\b/,
+};
+/**
+ * Câu hỏi về MỘT khía cạnh ("học phí ngành ô tô", "học mấy năm") mà đoạn trích là cả trang giới thiệu ngành:
+ * chỉ giữ dòng đầu (đang nói về ngành nào) + các dòng đúng khía cạnh đó, thay vì đổ nguyên đoạn dài.
+ */
+function focusOnAspect(text, question) {
+  const q = normalizeVi(question);
+  const aspect = ASPECTS.find(([, ask]) => ask.test(q));
+  if (!aspect) return text;
+  const lines = String(text).split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length <= 3) return text;
+  const re = ASPECT_LINE[aspect[0]];
+  const picked = lines.slice(1).filter((l) => re.test(normalizeVi(l))).slice(0, 6);
+  if (!picked.length) return re.test(normalizeVi(lines[0])) ? text : { missing: aspect[0] }; // đoạn không nói gì về khía cạnh được hỏi
+  return [lines[0].replace(/,? tuyển sinh năm học [^.]*\.?$/i, '.').replace(/\.\.$/, '.'), ...picked].join('\n');
+}
+
+function faqMissingAspect(question, faq) {
+  const q = normalizeVi(question);
+  const text = normalizeVi(`${faq.question} ${(faq.variants || []).join(' ')} ${faq.answer}`);
+  for (const [name, ask, has] of ASPECTS) if (ask.test(q) && !has.test(text)) return name;
+  return null;
+}
+
 function createAnswerService({
   db, configService, llm, faqMatcher, retriever, ruleAssistant, classifier, broadcast, logger = console,
   securityGuard = createSecurityGuard(),
@@ -270,8 +313,12 @@ function createAnswerService({
     const t = trace || {};
     // Bảo mật: câu hỏi dò bí mật/prompt injection -> từ chối ngay, không gửi cho AI, không tra Internet.
     if (securityGuard.detectSecretProbe(question)) {
-      t.security = { blocked: true };
-      return { source: 'RULE', answer: securityGuard.REFUSAL, citations: [], intent: 'SECURITY', topics: ['KHAC'], majorCodes: [] };
+      t.security = { blocked: true, kind: securityGuard.classifyPersonalProbe(question) || 'SYSTEM' };
+      return { source: 'RULE', answer: securityGuard.refusalFor(question), citations: [], intent: 'SECURITY', topics: ['KHAC'], majorCodes: [] };
+    }
+    if (securityGuard.classifyPersonalProbe(question) === 'SELF_HELP') {
+      t.security = { blocked: false, kind: 'SELF_HELP' };
+      return { source: 'RULE', answer: securityGuard.SELF_HELP_ANSWER, citations: [], intent: 'HO_TRO', topics: ['KHAC'], majorCodes: [] };
     }
     const cls = classifier.classify(question);
     const rule = ruleAssistant.tryAnswer(question);
@@ -298,7 +345,11 @@ function createAnswerService({
     // FAQ "Trường có ký túc xá không? -> Có…" không được dùng để trả lời "Ký túc xá có bể bơi không?".
     const faqClaimsUnmentioned = best && unsupportedExistenceClaim(question, best.faq.answer, [{ title: best.faq.question, content: `${(best.faq.variants || []).join(' ')} ${best.faq.answer}` }]);
     if (faqClaimsUnmentioned) t.faq.rejected = 'FAQ khẳng định "có" nhưng không nhắc tới đúng thứ được hỏi';
-    if (best && !faqClaimsUnmentioned) {
+    // "Học phí ngành CNTT bao nhiêu?" khớp mạnh FAQ "Khoa CNTT đào tạo ngành gì?" (trùng tên ngành) nhưng FAQ đó
+    // không nói gì về học phí -> không dùng; để tra cứu văn bản/biểu phí trả lời đúng điều được hỏi.
+    const missingAspect = best && !faqClaimsUnmentioned ? faqMissingAspect(question, best.faq) : null;
+    if (missingAspect) t.faq.rejected = `FAQ không nói về "${missingAspect}" mà câu hỏi cần`;
+    if (best && !faqClaimsUnmentioned && !missingAspect) {
       const map = await sources(kbVersion);
       const citations = (best.faq.source_codes || []).map((code, i) => {
         const d = map.get(code);
@@ -395,7 +446,38 @@ function createAnswerService({
     // Đoạn sát ý nhất: ưu tiên giống nghĩa (vector), rồi độ phủ "từ quan trọng" (IDF), rồi đoạn ngắn – cụ thể hơn.
     const score = (c) => c.cosine ?? ((c.weightedCoverage ?? c.coverage) + (c.headCoverage || 0));
     const bestChunk = [...retrieval.chunks].sort((a, b) => score(b) - score(a) || a.content.length - b.content.length)[0];
-    const direct = directAnswer(bestChunk.content, question) || bestChunk.content;
+    // Đoạn "gần nhất" nhưng gần như không chứa từ khóa nào của câu hỏi (vd. "mật khẩu tài khoản của cô X" -> đoạn hồ sơ):
+    // trích ra chỉ gây nhiễu, thà nói chưa có thông tin và mời hỏi cán bộ.
+    // Từ chung chung (hỏi giờ/tiền/số lượng) không tính: "ngành logistics học mấy năm" phải có chữ "logistics" trong đoạn,
+    // không phải chỉ trùng "mấy/năm" với "thang máy/năm học".
+    const GENERIC = new Set(['hoc', 'nganh', 'nghe', 'truong', 'cua', 'em', 'co', 'gi', 'nao', 'bao', 'nhieu', 'may', 'nam', 'lau', 'thoi', 'gian', 'phi',
+      'tien', 'gom', 'nhung', 'the', 'khong', 'duoc', 'cho', 'xin', 'la', 'dau', 'o', 've', 'can', 'phai', 'lam', 'sao', 'hoi', 'thang', 'he', 'luong',
+      'dong', 'mat', 'muc', 'gia', 'bat', 'buoc', 'nop', 'di', 'nay', 'kia', 'roi', 'chua']);
+    const qWords = keywords(question).filter((w) => w.length > 1 && !GENERIC.has(w));
+    const chunkText = `${bestChunk.title || ''} ${bestChunk.heading_path || ''} ${bestChunk.content}`;
+    let chunkCover = qWords.length ? coverage(qWords, normalizeVi(chunkText)) : 1;
+    // Câu hỏi gõ CÓ DẤU: so cả dấu để "công chứng" không khớp nhầm "công chúng", "học bạ" không khớp "bà".
+    if (/[à-ỹđ]/i.test(question)) {
+      const toks = (String(question).normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+        .filter((w) => w.length > 1 && !GENERIC.has(normalizeVi(w)) && qWords.includes(normalizeVi(w)));
+      if (toks.length) {
+        const words = new Set((chunkText.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []));
+        chunkCover = Math.min(chunkCover, toks.filter((w) => words.has(w)).length / toks.length);
+      }
+    }
+    t.extractiveCoverage = Number(chunkCover.toFixed(2));
+    // Ít từ đặc trưng (≤ 3) thì phải có đủ cả; nhiều hơn thì ≥ 75% – không có AI thì thà chuyển cán bộ còn hơn trích sai đoạn.
+    if (qWords.length >= 1 && chunkCover < (qWords.length <= 3 ? 1 : 0.75) && !(bestChunk.cosine >= configService.get('RAG_MIN_SCORE') + 0.1)) {
+      return { source: 'FALLBACK', answer: fallbackText(), citations: [], suggestions, topScore: retrieval.topScore, handoffSuggested: true, ...cls };
+    }
+    const focused = focusOnAspect(directAnswer(bestChunk.content, question) || bestChunk.content, question);
+    if (focused && typeof focused === 'object') {
+      return {
+        source: 'FALLBACK', answer: fallbackText().replace('cho câu hỏi này', `về ${focused.missing}`),
+        citations: [], suggestions, topScore: retrieval.topScore, handoffSuggested: true, ...cls,
+      };
+    }
+    const direct = focused;
     if (unsupportedExistenceClaim(question, direct, retrieval.chunks)) {
       return {
         source: 'FALLBACK', answer: fallbackText().replace('cho câu hỏi này', `về "${existenceObject(question).join(' ')}"`),

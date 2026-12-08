@@ -212,7 +212,9 @@ test('secretBox: mã hóa/giải mã; sai khóa bí mật hoặc dữ liệu b�
   assert.notEqual(enc, box.encrypt('AIzaSyKhoaThu123456789')); // IV ngẫu nhiên
   assert.equal(box.decrypt(enc), 'AIzaSyKhoaThu123456789');
   assert.equal(createSecretBox('bi-mat-2').decrypt(enc), null);
-  assert.equal(box.decrypt(`${enc.slice(0, -2)}xx`), null);
+  // Sửa 1 ký tự ở GIỮA (không sửa cuối: ký tự base64 cuối có bit thừa, đổi có thể không làm đổi dữ liệu -> kiểm thử chập chờn)
+  const mid = Math.floor(enc.length / 2);
+  assert.equal(box.decrypt(`${enc.slice(0, mid)}${enc[mid] === 'A' ? 'B' : 'A'}${enc.slice(mid + 1)}`), null);
   assert.equal(maskSecret('AIzaSyKhoaThu123456789'), 'AIza…6789');
 });
 
