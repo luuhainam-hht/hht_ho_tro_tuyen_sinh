@@ -310,7 +310,7 @@ legend { font-weight: 600; margin-bottom: 8px; }
 /* Đầu khung chat gọn 1 dòng: logo nhỏ · tiêu đề · nút ×, tự co theo bề rộng khung */
 .chat-top { background: #fff; color: var(--ink); padding: 8px 10px 8px 12px; display: flex; align-items: center; gap: 10px; border-bottom: 2px solid var(--brand); min-height: 48px; }
 .chat-top .chat-logo { flex: 0 1 auto; min-width: 0; width: auto; height: clamp(20px, 6vw, 26px); max-width: 52%; object-fit: contain; object-position: left center; }
-.chat-title { flex: 1 1 auto; min-width: 0; font-size: 0.95rem; font-weight: 700; color: var(--brand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--line); padding-left: 10px; line-height: 1.2; }
+.chat-title { margin: 0; flex: 1 1 auto; min-width: 0; font-size: 0.95rem; font-weight: 700; color: var(--brand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--line); padding-left: 10px; line-height: 1.2; }
 .chat-close { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--steel); font: 400 1.5rem/1 var(--font-body); cursor: pointer; }
 .chat-close:hover, .chat-close:focus-visible { background: var(--section); color: var(--brand); }
 @media (max-width: 300px) { .chat-title { display: none; } }
@@ -833,3 +833,17 @@ td.custom-support { text-align: left; }
 .twofa-qr svg { width: 184px; height: 184px; flex: none; background: #fff; border: 1px solid var(--line, #e5e7eb); border-radius: 8px; }
 .totp-secret { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .95rem; letter-spacing: .06em; word-break: break-all; background: var(--paper-2, #f4f5f7); padding: 6px 8px; border-radius: 6px; }
 .recovery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1rem; margin: 8px 0 12px; padding: 12px; border: 1px dashed var(--line, #d1d5db); border-radius: 8px; }
+
+/* Cấu hình › Gửi mã qua Zalo: danh sách bước dạng dọc */
+.zalo-steps { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
+.zalo-steps .badge { min-width: 44px; text-align: center; }
+
+/* Đầu trang: 8 mục menu + nút "Đặt lịch" không đủ chỗ ở màn 961–1180px (logo bị menu đè) -> gom menu vào nút ☰ sớm hơn. */
+.brand-logo--full { max-width: 100%; }
+@media (max-width: 1180px) {
+  .site-header .wrap { position: relative; }
+  .site-header .nav { display: none; position: absolute; top: 100%; left: 0; right: 0; background: #fff; flex-direction: column; padding: 8px 16px 16px; border-bottom: 1px solid var(--line); box-shadow: 0 6px 12px rgba(31,41,51,.08); }
+  .site-header .nav[data-open='true'] { display: flex; }
+  .site-header .nav-toggle { display: inline-flex; }
+  .site-header .nav-toggle { margin-left: auto; }
+}

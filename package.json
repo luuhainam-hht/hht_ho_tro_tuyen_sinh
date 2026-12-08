@@ -7,7 +7,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "db:init": "node src/migrations/runMigrations.js",
-    "test": "node --test --test-concurrency=1 test/unit.test.js test/integration.db.test.js test/appointments.db.test.js test/llm.db.test.js test/admin-settings.db.test.js test/roles-catalog.db.test.js test/ai-knowledge-security.db.test.js test/groq-analytics.db.test.js test/mindtek.db.test.js test/production-hardening.db.test.js test/admission-upgrade.db.test.js test/contact-cards.db.test.js test/static-health.test.js test/faq-matcher.test.js test/existence-check.test.js test/security-probe.test.js test/system-health.db.test.js test/two-factor.db.test.js test/security-units.test.js",
+    "test": "node --test --test-concurrency=1 test/unit.test.js test/integration.db.test.js test/appointments.db.test.js test/llm.db.test.js test/admin-settings.db.test.js test/roles-catalog.db.test.js test/ai-knowledge-security.db.test.js test/groq-analytics.db.test.js test/mindtek.db.test.js test/production-hardening.db.test.js test/admission-upgrade.db.test.js test/contact-cards.db.test.js test/static-health.test.js test/faq-matcher.test.js test/existence-check.test.js test/security-probe.test.js test/system-health.db.test.js test/two-factor.db.test.js test/security-units.test.js test/v4-security.db.test.js test/zalo.db.test.js",
     "import:excel": "node scripts/import-excel.js",
     "eval:rag": "node scripts/eval-rag.js",
     "report": "node scripts/export-report.js",
@@ -15,7 +15,8 @@
     "admin:reset": "node scripts/reset-admin-password.js",
     "doctor": "node scripts/doctor.js",
     "setup": "node scripts/setup-env.js",
-    "check:uptime": "node scripts/uptime-check.js"
+    "check:uptime": "node scripts/uptime-check.js",
+    "load": "node scripts/load-test.js"
   },
   "license": "UNLICENSED",
   "dependencies": {
@@ -45,6 +46,7 @@
   },
   "overrides": {
     "uuid": "^11.1.1",
-    "glob": "^14.0.7"
+    "glob": "^14.0.7",
+    "unzipper": "0.12.5"
   }
 }

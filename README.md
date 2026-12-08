@@ -132,12 +132,21 @@ Chỉ tài khoản **Quản trị hệ thống** thấy hai mục này.
 | **Xác nhận đăng nhập qua Telegram** | Đăng nhập quản trị; *Bảo mật tài khoản*; *Tài khoản cán bộ › Chính sách* | Máy lạ → bot gửi mã 6 số + nút *Đúng là tôi / Không phải tôi* vào Telegram riêng của cán bộ; ghi nhớ máy 30 ngày; 8 mã dự phòng; bắt buộc theo nhóm (`TWO_FACTOR_REQUIRED`, mặc định Quản trị). Xem `docs/BAO-MAT.md`. |
 | **Thông báo Telegram** | `src/services/changeNotifier.js`, `healthMonitor.js` | Lỗi hệ thống + cảnh báo bảo mật (đăng nhập sai/khóa/bị chặn/IP mới, tài khoản, khóa AI, tham số, xuất dữ liệu, dò bí mật) **gửi ngay**; báo cáo tình trạng + thống kê **30 phút/lần**. |
 | Phiên & IP | `SESSION_IDLE_MINUTES`, `ADMIN_IP_ALLOWLIST` | Tự đăng xuất khi bỏ máy; tùy chọn chỉ cho vào quản trị từ IP của trường. |
+| **Nhật ký chống sửa** | `src/services/auditSeal.js`, *Nhật ký thao tác › Niêm phong* | Chuỗi băm SHA-256 + CSDL chặn sửa/xóa + mốc niêm phong gửi Telegram; tự kiểm tra 3 giờ sáng, nút "Kiểm tra ngay". |
+| **Lệnh bot Telegram** | `src/services/telegramCommands.js` | `/tinhtrang`, `/thongke`, `/cho` (nhóm vận hành), `/phien`, `/dangxuat` (chat riêng cán bộ). |
+| **Báo câu hỏi chờ cán bộ** | `HANDOFF_CREATED` → Telegram | Báo ngay vào nhóm (đã che SĐT/email); quá 24 giờ nhắc trong báo cáo. |
+| **Khóa phiên theo trình duyệt, chặn mật khẩu dễ đoán** | `authService.resolveToken`, `utils/passwordPolicy.js` | Mã phiên bị lấy cắp dùng ở máy khác → hủy + báo; "Matkhau@2026", "Hht123456!"… bị từ chối. |
+| **Thí sinh tự xóa thông tin** | `hen.html` › *Xóa thông tin cá nhân của tôi* | Nghị định 13/2023: hủy lịch (nếu chưa diễn ra) và xóa họ tên/SĐT/email/địa chỉ; cần 4 số cuối SĐT. |
+| **Gửi mã xác thực qua Zalo** | `src/services/zaloZns.js`, *Cấu hình › Gửi mã qua Zalo* | OTP đặt lịch gửi bằng tin mẫu ZBS/ZNS của Zalo OA Trường; `OTP_MODE` = `ZALO` hoặc `ZALO_SMS` (Zalo lỗi thì SMS); mã OA lưu mã hóa, tự làm mới. Xem `docs/GUI-MA-QUA-ZALO.md`. |
+| **Nhắc lịch hẹn hôm trước** | `src/services/submission/appointmentReminder.js` | Chiều hôm trước gửi thí sinh tin nhắc qua Zalo/SMS (`APPOINTMENT_REMIND_*`), mỗi lịch đúng 1 lần, đổi ngày thì nhắc lại; trạng thái hiện trên danh sách lịch hẹn. |
+| **Thử chịu tải** | `npm run load` | Mô phỏng N thí sinh cùng lúc; 500 người: 0% lỗi. Tệp tĩnh nén sẵn brotli/gzip giữ trong bộ nhớ. Kết quả ở `docs/GIAM-SAT-HE-THONG.md`. |
+| **Truy cập cho mọi người** | axe-core (WCAG 2.1 AA) | 16 trang công khai + quản trị, máy tính + điện thoại: 0 lỗi. |
 | Bộ đánh giá trợ lý | `scripts/eval-rag.js`, `test/eval/golden.jsonl` (49 câu, 10 chủ đề) | Xuất báo cáo Markdown + CSV, chia theo chủ đề/nguồn trả lời. Xem `docs/DANH-GIA-TRO-LY-AI.md`. |
 
 ## Kiểm thử
 
 ```bash
-TEST_DATABASE_URL=postgres://…/hht_test npm test   # 158 test: unit + tích hợp với PostgreSQL thật (CSDL tên phải có chữ "test")
+TEST_DATABASE_URL=postgres://…/hht_test npm test   # 178 test: unit + tích hợp với PostgreSQL thật (CSDL tên phải có chữ "test")
 npm run eval:rag -- --label "Có AI"              # đánh giá trợ lý theo test/eval/golden.jsonl (báo cáo .md + .csv)
 npm run check:uptime -- https://địa-chỉ-trang     # kiểm tra trang từ bên ngoài (mã thoát 0/1/2)
 npm run report -- 2027-01-01 2027-04-30         # xuất số liệu thử nghiệm ra Excel cho báo cáo tổng kết

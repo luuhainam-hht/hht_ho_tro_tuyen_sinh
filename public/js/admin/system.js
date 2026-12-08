@@ -12,7 +12,7 @@
   ];
   const JOB_LABEL = {
     INGEST_DOCUMENT: 'Xử lý tài liệu', REEMBED_ALL: 'Tạo lại vector', CLASSIFY_MESSAGES: 'Phân loại câu hỏi', PURGE_OLD_DATA: 'Dọn dữ liệu cũ',
-    GENERATE_SLOTS: 'Tạo khung giờ hẹn', APPOINTMENT_NO_SHOW: 'Đánh dấu vắng hẹn',
+    GENERATE_SLOTS: 'Tạo khung giờ hẹn', APPOINTMENT_NO_SHOW: 'Đánh dấu vắng hẹn', VERIFY_AUDIT: 'Kiểm tra nhật ký không bị sửa',
   };
   const JOB_STATUS = { DONE: ['Xong', 'badge--go'], FAILED: ['Lỗi', 'badge--stop'], RUNNING: ['Đang chạy', 'badge--wait'], QUEUED: ['Chờ', 'badge--wait'] };
 
@@ -48,11 +48,41 @@
         el('div', { id: 'alert-test-result' })));
   }
 
+  const MODE_VI = { DEMO: 'Chạy thử (mã hiện trên màn hình)', SMS: 'Tin nhắn SMS', ZALO: 'Tin Zalo', ZALO_SMS: 'Zalo trước, lỗi thì SMS' };
+  /** Trạng thái kết nối Zalo OA, dán mã làm mới (refresh token), gửi thử mã tới một số điện thoại. */
+  function zaloView(z) {
+    const step = (ok, text, hint) => el('li', {}, el('span', { class: `badge ${ok ? 'badge--go' : 'badge--wait'}` }, ok ? '✓' : 'Chưa'), ' ', text, hint ? el('div', { class: 'tiny muted' }, hint) : null);
+    const usingZalo = z.otpMode === 'ZALO' || z.otpMode === 'ZALO_SMS';
+    return el('div', {},
+      el('section', { class: 'panel settings' },
+        el('h3', { class: 'mb-0' }, 'Gửi mã xác thực cho thí sinh qua Zalo ', el('span', { class: `badge ${z.ready && !z.lastError ? 'badge--go' : 'badge--wait'}` }, z.ready && !z.lastError ? 'Sẵn sàng' : 'Chưa sẵn sàng')),
+        el('p', { class: 'small' }, 'Thí sinh nhận mã 6 số trong Zalo (tin mẫu ZNS/ZBS từ Zalo Official Account của Trường) theo số điện thoại, không cần quan tâm OA trước. Rẻ hơn SMS, gần như thí sinh nào cũng dùng Zalo. Hướng dẫn đăng ký: docs/GUI-MA-QUA-ZALO.md.'),
+        el('ul', { class: 'zalo-steps small' },
+          step(z.appConfigured, 'Ứng dụng Zalo: ZALO_APP_ID, ZALO_APP_SECRET trong biến môi trường (Render › Environment)'),
+          step(Boolean(z.templateId), `Mẫu tin OTP đã duyệt${z.templateId ? `: #${z.templateId}` : ''}`, 'Nhập ở Tham số cấu hình › Đặt lịch… › Mã mẫu tin Zalo'),
+          step(z.hasToken || z.envRefreshToken, 'Mã kết nối OA (refresh token)', z.accessExpiresAt ? `Mã truy cập còn hạn tới ${admin.dt(z.accessExpiresAt)} – tự làm mới` : 'Dán ở ô bên dưới'),
+          step(usingZalo, `Cách gửi OTP đang là: ${MODE_VI[z.otpMode] || z.otpMode}`, 'Đổi ở Tham số cấu hình › Cách gửi OTP thành "Tin Zalo" hoặc "Zalo trước, lỗi thì gửi SMS"')),
+        z.devMode ? el('p', { class: 'note small' }, 'Đang bật chế độ thử nghiệm Zalo: chỉ gửi được tới số điện thoại quản trị OA/ứng dụng, không tính phí.') : null,
+        z.lastError ? el('p', { class: 'note note--stop small' }, `Lỗi gần nhất (${admin.dt(z.updatedAt)}): ${z.lastError}`) : null),
+      el('section', { class: 'panel settings mt-m' },
+        el('h3', { class: 'mb-0' }, 'Mã kết nối Zalo OA (refresh token)'),
+        el('p', { class: 'small' }, 'Lấy ở developers.zalo.me › Công cụ › API Explorer (chọn OA, bấm "Lấy Access Token", chép "Refresh Token"). Mã được mã hóa trước khi lưu, mỗi mã chỉ dùng 1 lần; hệ thống tự làm mới hằng ngày. Chỉ cần dán lại khi trang này báo lỗi.'),
+        el('form', { class: 'form', 'data-action': 'zalo-token' },
+          el('label', {}, 'Refresh token', el('input', { name: 'refreshToken', type: 'password', autocomplete: 'off', required: true, spellcheck: 'false' })),
+          el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary btn--sm', type: 'submit', disabled: !z.appConfigured }, 'Lưu và kiểm tra')))),
+      el('section', { class: 'panel settings mt-m' },
+        el('h3', { class: 'mb-0' }, 'Gửi thử'),
+        el('form', { class: 'form', 'data-action': 'zalo-test' },
+          el('label', {}, 'Số điện thoại nhận thử', el('input', { name: 'phone', inputmode: 'tel', required: true, placeholder: '09…' })),
+          el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--sm', type: 'submit', disabled: !z.ready }, 'Gửi mã thử qua Zalo'))),
+        el('div', { id: 'zalo-test-result' })));
+  }
+
   admin.register({
     id: 'system', title: 'Cấu hình & nhật ký', perm: 'CONFIG', events: ['JOB_UPDATED'],
     async render(root) {
       const view = root.dataset.sysView || 'CONFIG';
-      const tabs = el('div', { class: 'subtabs', role: 'tablist' }, [['CONFIG', 'Tham số cấu hình'], ['HEALTH', 'Tình trạng hệ thống'], ['AUDIT', 'Nhật ký thao tác'], ['JOBS', 'Việc nền']].map(([k, label]) => el('button', {
+      const tabs = el('div', { class: 'subtabs', role: 'tablist' }, [['CONFIG', 'Tham số cấu hình'], ['HEALTH', 'Tình trạng hệ thống'], ['ZALO', 'Gửi mã qua Zalo'], ['AUDIT', 'Nhật ký thao tác'], ['JOBS', 'Việc nền']].map(([k, label]) => el('button', {
         class: `btn btn--sm ${k === view ? 'btn--primary' : ''}`, role: 'tab', 'aria-selected': String(k === view), 'data-action': 'sys-view', 'data-value': k,
       }, label)));
       if (view === 'AUDIT') {
@@ -63,6 +93,10 @@
       }
       if (view === 'HEALTH') {
         root.replaceChildren(tabs, healthView(await apiClient.get('/api/admin/system/health')));
+        return;
+      }
+      if (view === 'ZALO') {
+        root.replaceChildren(tabs, zaloView(await apiClient.get('/api/admin/system/zalo')));
         return;
       }
       if (view === 'JOBS') {
@@ -97,6 +131,16 @@
     'config-save-group': (form) => admin.saveConfigs(form),
     'sys-view': (b) => { $('#tab').dataset.sysView = b.dataset.value; admin.reload(); },
     'health-refresh': () => admin.reload(),
+    async 'zalo-token'(form) {
+      try { await apiClient.put('/api/admin/system/zalo/refresh-token', { refreshToken: form.refreshToken.value.trim() }); toast('Đã kết nối Zalo OA', 'ok'); admin.reload(); } catch (e) { toast(e.message, 'error'); }
+    },
+    async 'zalo-test'(form) {
+      const out = $('#zalo-test-result');
+      try {
+        const r = await apiClient.post('/api/admin/system/zalo/test', { phone: form.phone.value.trim() });
+        out.replaceChildren(el('p', { class: 'note small' }, `Đã gửi ✓ – mã thử là ${r.code}. Kiểm tra Zalo của số ${form.phone.value.trim()}.`));
+      } catch (e) { out.replaceChildren(el('p', { class: 'note note--stop small' }, e.message)); }
+    },
     async 'health-test-alert'(b) {
       const out = $('#alert-test-result');
       b.disabled = true;

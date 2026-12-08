@@ -16,6 +16,7 @@ const DAILY_JOBS = [
   ['APPOINTMENT_NO_SHOW', 0],     // chạy sau nửa đêm: đánh dấu lịch của ngày hôm trước
   ['CLASSIFY_MESSAGES', 1],
   ['PURGE_OLD_DATA', 2],
+  ['VERIFY_AUDIT', 3],            // kiểm tra nhật ký thao tác không bị sửa/xóa
 ];
 
 function createScheduler({ db, tasks = {}, logger = console }) {

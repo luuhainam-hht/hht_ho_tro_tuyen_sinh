@@ -23,6 +23,11 @@ function createHandoffService({ db, configService, broadcast, classifier }) {
     if (sessionId && !(await chatRepository.findSession(db, sessionId))) sessionId = null;
     const h = await db.withTransaction(async (c) => {
       const row = await handoffRepository.insert(c, { sessionId, question, contactName, contactPhone, contactEmail, consent });
+      // Ghi nhật ký (không chứa liên hệ; câu hỏi đã che SĐT/email) -> nhóm Telegram cán bộ được báo ngay.
+      await auditRepository.insert(c, {
+        actorId: null, action: 'HANDOFF_CREATED', targetType: 'HANDOFF', targetId: row.id,
+        payload: { question: maskPii(question).masked.slice(0, 300), contact: [contactPhone && 'SĐT', contactEmail && 'email'].filter(Boolean).join(', ') },
+      });
       if (sessionId) {
         await chatRepository.insertMessage(c, {
           sessionId, role: 'ASSISTANT', source: 'HANDOFF',

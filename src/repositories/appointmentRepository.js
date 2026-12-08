@@ -1,7 +1,8 @@
 'use strict';
 const { updateWhitelisted } = require('../utils/sqlUpdate');
 
-const UPDATABLE = new Set(['slot_id', 'status', 'reschedule_count', 'checked_in_at', 'completed_at', 'cancelled_at']);
+const UPDATABLE = new Set(['slot_id', 'status', 'reschedule_count', 'checked_in_at', 'completed_at', 'cancelled_at',
+  'remind_status', 'reminded_at', 'remind_channel', 'remind_error']);
 const SLOT_UPDATABLE = new Set(['capacity', 'is_closed', 'booked_count']);
 
 const findSlotForUpdate = async (c, id) => (await c.query('SELECT * FROM appointment_slots WHERE id = ? FOR UPDATE', [id])).rows[0] || null;
@@ -167,6 +168,7 @@ const deleteDayLimit = (c, day) => c.query('DELETE FROM appointment_day_limits W
 // ---------- Danh sách / xuất file cho cán bộ ----------
 const LIST_COLUMNS = `a.id, a.code, a.status, a.audience, a.major_code, m.name AS major_name, a.contact_name, a.contact_phone, a.contact_email,
   a.contact_address, a.phone_verified, a.reschedule_count, a.checklist_snapshot, a.created_at, a.checked_in_at, a.completed_at, a.cancelled_at,
+  a.remind_status, a.remind_channel, a.reminded_at, a.remind_error,
   s.slot_date::text AS slot_date, to_char(s.start_time, 'HH24:MI') AS start_time, to_char(s.end_time, 'HH24:MI') AS end_time`;
 
 function listWhere({ from, to, status, q, majorCode }) {

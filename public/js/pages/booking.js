@@ -4,7 +4,7 @@
   const state = {
     // Không đoán đối tượng: vào thẳng trang phải tự chọn; đi từ trang Hồ sơ thì mang theo đối tượng đã chọn ở đó.
     step: 0, audience: params().get('audience') || null, fromChecklist: params().get('from') === 'ho-so', majorCode: params().get('major') || '', items: [], confirmed: new Set(), days: [], day: null, slotId: null,
-    majors: [], contact: {}, otp: { phone: null, token: null, sentAt: 0, wait: 60, demo: null },
+    majors: [], contact: {}, otp: { phone: null, token: null, sentAt: 0, wait: 60, demo: null, channel: null },
   };
   let cfg = {};
   const root = $('#booking');
@@ -159,7 +159,7 @@
     if (verified) return el('div', { class: 'otp-box otp-box--ok', id: 'otp-box' }, el('strong', {}, '✓ Số điện thoại đã được xác thực'), el('span', { class: 'small muted' }, ` (${state.otp.phone})`));
     const sent = state.otp.phone && state.otp.phone === normPhone(state.contact.contactPhone);
     return el('div', { class: 'otp-box', id: 'otp-box' },
-      el('p', { class: 'small mb-0' }, el('strong', {}, 'Xác thực số điện thoại: '), sent ? `mã 6 số đã gửi tới ${state.otp.phone}.` : 'bấm "Gửi mã OTP" để nhận mã qua tin nhắn.'),
+      el('p', { class: 'small mb-0' }, el('strong', {}, 'Xác thực số điện thoại: '), sent ? (state.otp.channel === 'ZALO' ? `mã 6 số đã gửi qua Zalo tới ${state.otp.phone} – mở Zalo để xem tin của Trường.` : `mã 6 số đã gửi tới ${state.otp.phone}.`) : (cfg.OTP_MODE === 'ZALO' || cfg.OTP_MODE === 'ZALO_SMS' ? 'bấm "Gửi mã OTP" để nhận mã qua Zalo.' : 'bấm "Gửi mã OTP" để nhận mã qua tin nhắn.')),
       state.otp.demo && sent ? el('p', { class: 'note small mb-0' }, 'Chế độ chạy thử (chưa kết nối nhà mạng SMS) – mã của bạn: ', el('strong', {}, state.otp.demo)) : null,
       el('div', { class: 'otp-row' },
         el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'otp-send', id: 'otp-send' }, sent ? 'Gửi lại mã' : 'Gửi mã OTP'),
@@ -252,8 +252,8 @@
       b.disabled = true;
       try {
         const r = await apiClient.post('/api/appointments/otp/send', { phone });
-        state.otp = { phone, token: null, sentAt: Date.now(), wait: r.resendAfterSeconds || 60, demo: r.demoCode || null };
-        toast(r.demoCode ? `Chế độ chạy thử – mã OTP: ${r.demoCode}` : 'Đã gửi mã OTP qua tin nhắn', 'ok');
+        state.otp = { phone, token: null, sentAt: Date.now(), wait: r.resendAfterSeconds || 60, demo: r.demoCode || null, channel: r.channel || null };
+        toast(r.demoCode ? `Chế độ chạy thử – mã OTP: ${r.demoCode}` : r.channel === 'ZALO' ? 'Đã gửi mã qua Zalo – mở Zalo để xem' : 'Đã gửi mã OTP qua tin nhắn', 'ok');
         refreshOtp(); $('#otp-code')?.focus();
       } catch (e) {
         toast(e.message, 'error'); b.disabled = false;

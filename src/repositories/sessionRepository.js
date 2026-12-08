@@ -16,7 +16,8 @@ async function touchValid(c, tokenHash, idleSeconds = null) {
        FROM staff u
       WHERE s.token_hash = ? AND s.expires_at > now() AND u.id = s.staff_id AND u.is_active
         AND (?::int IS NULL OR s.last_seen_at > now() - make_interval(secs => ?::int))
-      RETURNING u.id, u.username, u.full_name, u.role, u.faculty, u.must_change_password, u.totp_enabled, (u.telegram_chat_id IS NOT NULL) AS telegram_linked, s.expires_at`,
+      RETURNING u.id, u.username, u.full_name, u.role, u.faculty, u.must_change_password, u.totp_enabled, (u.telegram_chat_id IS NOT NULL) AS telegram_linked, s.expires_at,
+                s.user_agent AS session_ua, s.ip AS session_ip`,
     [tokenHash, idleSeconds, idleSeconds],
   );
   return rows[0] || null;
@@ -36,4 +37,12 @@ const removeAllForStaff = (c, staffId, exceptHash = null) =>
   c.query('DELETE FROM staff_sessions WHERE staff_id = ? AND token_hash IS DISTINCT FROM ?', [staffId, exceptHash]);
 const removeExpired = async (c) => (await c.query('DELETE FROM staff_sessions WHERE expires_at <= now()')).rowCount;
 
-module.exports = { insert, touchValid, seenIp, remove, removeAllForStaff, removeExpired };
+/** Phiên đang mở của một cán bộ (lệnh /phien trên Telegram, trang Bảo mật tài khoản). */
+async function listForStaff(c, staffId) {
+  const { rows } = await c.query(
+    `SELECT ip, user_agent, created_at, last_seen_at, expires_at FROM staff_sessions WHERE staff_id = ? AND expires_at > now() ORDER BY last_seen_at DESC LIMIT 20`, [staffId],
+  );
+  return rows;
+}
+
+module.exports = { listForStaff, insert, touchValid, seenIp, remove, removeAllForStaff, removeExpired };

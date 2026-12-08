@@ -26,6 +26,10 @@ const { createMindtekClient } = require('./services/ai/mindtekClient');
 const { createAiUsageMeter } = require('./services/ai/aiUsageMeter');
 const { createHealthMonitor } = require('./services/healthMonitor');
 const { createChangeNotifier } = require('./services/changeNotifier');
+const { createAuditSeal } = require('./services/auditSeal');
+const { createTelegramCommands } = require('./services/telegramCommands');
+const { createZaloZns } = require('./services/zaloZns');
+const { createAppointmentReminder } = require('./services/submission/appointmentReminder');
 const auditRepository = require('./repositories/auditRepository');
 const { createTelegramBot } = require('./services/telegramBot');
 const { createIngestService } = require('./services/rag/ingestService');
@@ -90,6 +94,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
     secrets: () => [
       env.DATABASE_URL, process.env.NEON_DATABASE_URL, process.env.POSTGRES_PASSWORD, env.SECRET_ENCRYPTION_KEY, env.VISITOR_HASH_SECRET,
       env.ADMIN_INITIAL_PASSWORD, env.MESSENGER_APP_SECRET, env.MESSENGER_PAGE_TOKEN, env.MESSENGER_VERIFY_TOKEN,
+      env.ALERT_TELEGRAM_BOT_TOKEN, env.ZALO_APP_SECRET, env.ZALO_REFRESH_TOKEN,
       ...(llm.secretValues ? llm.secretValues() : []),
     ],
   });
@@ -102,7 +107,10 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   const quotaService = createQuotaService({ db, configService });
   const recommendService = createRecommendService({ db, configService, llm, logger, questionService: recommendQuestionService, quotaService });
   const feeService = createFeeService({ db, configService, broadcast });
-  const otpService = createOtpService({ db, configService, logger, ...(fetchImpl ? { fetchImpl } : {}) });
+  // Zalo: báo lỗi làm mới mã qua kênh cảnh báo (healthMonitor tạo sau – chỉ gọi lúc chạy, không lúc khởi tạo)
+  const zalo = createZaloZns({ db, env, configService, logger, ...(fetchImpl ? { fetchImpl } : {}), onAlert: (t) => healthMonitor.notify(t).catch(() => {}) });
+  const otpService = createOtpService({ db, configService, logger, zalo, ...(fetchImpl ? { fetchImpl } : {}) });
+  const appointmentReminder = createAppointmentReminder({ db, configService, zalo, sendSms: otpService.sendSms, logger });
   const handbookService = createHandbookService({ db, configService, feeService, quotaService });
   const contactCardService = createContactCardService({ db, broadcast });
   const analyticsService = createAnalyticsService({ db, configService, llm, logger });
@@ -134,10 +142,32 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
       },
       GENERATE_SLOTS: () => appointmentService.generateSlots(),
       APPOINTMENT_NO_SHOW: () => appointmentService.markNoShows(),
+      VERIFY_AUDIT: () => verifyAuditChain({ source: 'nightly' }),
     },
   });
   const healthMonitor = createHealthMonitor({ db, llm, env, logger });
-  const changeNotifier = createChangeNotifier({ db, configService, healthMonitor, logger });
+  const auditSeal = createAuditSeal({ db, logger });
+  auditSeal.listen(auditRepository.events);
+  /**
+   * Kiểm tra toàn vẹn nhật ký (hằng đêm + nút trên trang quản trị): so cả chuỗi băm và mốc đã gửi Telegram.
+   * Hỏng -> ghi AUDIT_TAMPER (cảnh báo Telegram ngay). Kết quả lần gần nhất lưu ở notify_state.audit_verify.
+   */
+  async function verifyAuditChain({ source = 'manual', actorId = null } = {}) {
+    await auditSeal.seal();
+    const { rows } = await db.query("SELECT value FROM notify_state WHERE key = 'audit_anchor'");
+    let expect = null;
+    try { expect = rows[0] ? JSON.parse(rows[0].value) : null; } catch { /* mốc hỏng -> chỉ kiểm chuỗi */ }
+    const r = await auditSeal.verify({ expect });
+    const summary = { ok: r.ok, checked: r.checked, lastSeq: r.lastSeq, lastHash: r.lastHash, problems: r.problems, at: new Date().toISOString(), source, anchor: expect };
+    await db.query(`INSERT INTO notify_state (key, value, updated_at) VALUES ('audit_verify', ?, now())
+                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(summary)]);
+    if (!r.ok) {
+      await auditRepository.insert(db, { actorId, action: 'AUDIT_TAMPER', targetType: 'SYSTEM', targetId: 'audit_logs', payload: { problems: r.problems.map((p) => p.reason).slice(0, 5), source } });
+    }
+    return summary;
+  }
+  const changeNotifier = createChangeNotifier({ db, configService, healthMonitor, logger, auditSeal });
+  const telegramCommands = createTelegramCommands({ db, env, healthMonitor, logger });
   // Cảnh báo bảo mật gửi ngay khi ghi nhật ký (chỉ khi đã cấu hình kênh Telegram/webhook).
   if (healthMonitor.channels().length) changeNotifier.listen(auditRepository.events);
   const scheduler = createScheduler({
@@ -145,6 +175,9 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
     tasks: {
       purgeSessions: () => authService.purgeExpiredSessions(),
       healthAlert: () => healthMonitor.alertTick(), // tự giãn 5 phút/lần; gửi cảnh báo khi có sự cố
+      appointmentRemind: async () => { await appointmentReminder.cleanupStuck(); return appointmentReminder.tick(); }, // nhắc lịch hôm trước
+      zaloKeepAlive: () => zalo.keepAlive(), // làm mới mã Zalo trước khi hết hạn
+      sealAudit: () => auditSeal.seal(), // nối nhật ký mới vào chuỗi niêm phong (thường đã làm ngay khi ghi)
       notifyChanges: () => changeNotifier.tick(), // báo thay đổi (đăng nhập, tài khoản, cấu hình…) qua Telegram
       refreshMajors: () => (Date.now() - majorsCache.at > 5 * 60_000 ? refreshMajors() : null),
     },
@@ -161,7 +194,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   return {
     env, db, logger, isOriginAllowed, wsHub, broadcast, pgBus, configService, llm, aiMeter, aiKeyService, authService, staffService, classifier, faqMatcher, retriever, liveKnowledge,
     answerService, ingestService, kbService, faqService, handoffService, handbookService, contactCardService, recommendService, analyticsService,
-    maintenanceService, appointmentService, messengerService, levelService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, healthMonitor, changeNotifier, telegramBot, onBusEvent, refreshMajors,
+    maintenanceService, appointmentService, messengerService, levelService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, healthMonitor, changeNotifier, auditSeal, verifyAuditChain, telegramBot, telegramCommands, zalo, appointmentReminder, onBusEvent, refreshMajors,
     pgBusState: () => ({ connected: pgBus.isConnected() }),
   };
 }

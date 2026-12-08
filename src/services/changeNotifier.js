@@ -31,7 +31,7 @@ const LABEL = {
   STAFF_SET_PASSWORD: 'đặt mật khẩu cho', STAFF_UNLOCK: 'gỡ khóa', STAFF_LOGOUT_ALL: 'đăng xuất mọi thiết bị của', STAFF_RESET_2FA: 'GỠ liên kết Telegram của',
   STAFF_EXPORT: 'xuất danh sách tài khoản', STAFF_EXPORT_PASSWORDS: 'XUẤT MẬT KHẨU TẠM',
   AI_KEY_ADD: 'thêm khóa AI', AI_KEY_UPDATE: 'sửa khóa AI', AI_KEY_DELETE: 'xóa khóa AI', AI_CACHE_CLEAR: 'xóa bộ nhớ đệm AI',
-  CONFIG_UPDATE: 'sửa tham số', ALERT_TEST: 'gửi thử cảnh báo',
+  CONFIG_UPDATE: 'sửa tham số', SESSION_HIJACK: 'PHIÊN BỊ DÙNG Ở TRÌNH DUYỆT KHÁC – đã hủy phiên', AUDIT_TAMPER: 'NHẬT KÝ THAO TÁC BỊ SỬA/XÓA', TELEGRAM_LOGOUT_ALL: 'đăng xuất mọi nơi từ Telegram', ZALO_TOKEN_SET: 'nhập mã kết nối Zalo OA mới', ZALO_TEST: 'gửi thử mã qua Zalo', ALERT_TEST: 'gửi thử cảnh báo',
   KB_UPLOAD: 'tải tài liệu', KB_PUBLISHED: 'công bố tài liệu', KB_ARCHIVED: 'lưu trữ tài liệu', KB_READY: 'đưa tài liệu về chờ duyệt', KB_REPROCESS: 'xử lý lại tài liệu', KB_RELEARN: 'cho trợ lý học lại kho',
   APPOINTMENT_EXPORT: 'xuất danh sách lịch hẹn', ANALYTICS_EXPORT: 'xuất báo cáo Excel', AUDIT_EXPORT: 'xuất nhật ký thao tác',
   MAJOR_CREATE: 'thêm ngành', MAJOR_UPDATE: 'sửa ngành', MAJOR_DELETE: 'xóa ngành', LEVEL_CREATE: 'thêm hệ tuyển sinh', LEVEL_UPDATE: 'sửa hệ tuyển sinh', LEVEL_DELETE: 'xóa hệ tuyển sinh',
@@ -49,18 +49,20 @@ const URGENT = new Set(['LOGIN_FAILED', 'LOGIN_LOCKED', 'LOGIN_DENIED', 'CHAT_SE
   'TWOFA_ENABLE', 'TWOFA_DISABLE', 'TWOFA_RECOVERY_REGENERATE', 'DEVICES_FORGET',
   'STAFF_CREATE', 'STAFF_UPDATE', 'STAFF_DELETE', 'STAFF_RESET_PASSWORD', 'STAFF_SET_PASSWORD', 'STAFF_UNLOCK', 'STAFF_LOGOUT_ALL', 'STAFF_RESET_2FA',
   'STAFF_EXPORT', 'STAFF_EXPORT_PASSWORDS', 'APPOINTMENT_EXPORT', 'ANALYTICS_EXPORT', 'AUDIT_EXPORT',
-  'AI_KEY_ADD', 'AI_KEY_UPDATE', 'AI_KEY_DELETE', 'CONFIG_UPDATE']);
+  'AI_KEY_ADD', 'AI_KEY_UPDATE', 'AI_KEY_DELETE', 'CONFIG_UPDATE', 'SESSION_HIJACK', 'AUDIT_TAMPER', 'TELEGRAM_LOGOUT_ALL', 'ZALO_TOKEN_SET']);
+/** Thí sinh gửi câu hỏi chờ cán bộ: báo ngay (tin riêng, không phải cảnh báo) nếu NOTIFY_HANDOFFS bật. */
+const HANDOFF_NEW = 'HANDOFF_CREATED';
 const KNOWLEDGE = new Set(['KB_PUBLISHED', 'KB_ARCHIVED', 'KB_READY', 'KB_RELEARN', 'AI_CACHE_CLEAR', 'KB_UPLOAD', 'KB_REPROCESS']);
 const CONTENT_PREFIX = /^(MAJOR|LEVEL|FEE|FAQ|ADMISSION_ITEM|CONTACT_CARD|RECOMMEND|SLOT|HOLIDAY|DAY_LIMIT|HANDOFF_PROMOTE_FAQ)/;
 
 /** true nếu dòng nhật ký là cảnh báo cần gửi ngay. */
-const isUrgent = (r) => URGENT.has(r.action) || (r.action === 'LOGIN_SUCCESS' && Boolean(r.payload?.newIp));
+const isUrgent = (r) => URGENT.has(r.action) || r.action === HANDOFF_NEW || (r.action === 'LOGIN_SUCCESS' && Boolean(r.payload?.newIp));
 
 const hhmm = (d) => new Date(d).toLocaleTimeString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
 const cut = (s, n = 60) => { const t = String(s ?? ''); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const who = (r) => (r.actor_name ? `${r.actor_name} (${r.actor_username}${r.actor_role ? `, ${ROLE[r.actor_role] || r.actor_role}` : ''})` : 'Hệ thống');
 
-function createChangeNotifier({ db, configService, healthMonitor, logger = console, now = () => Date.now(), stats = null }) {
+function createChangeNotifier({ db, configService, healthMonitor, logger = console, now = () => Date.now(), stats = null, auditSeal = null }) {
   let failingSince = null;
   let urgentTimer = null;
   const getCfg = (k, d) => { try { return configService.get(k); } catch { return d; } };
@@ -93,6 +95,9 @@ function createChangeNotifier({ db, configService, healthMonitor, logger = conso
       case 'AI_KEY_ADD': case 'AI_KEY_DELETE': return ` ${p.label || ''} ${p.hint || ''}`.trimEnd();
       case 'APPOINTMENT_EXPORT': case 'ANALYTICS_EXPORT': return p.from || p.to ? ` (${p.from || '…'} → ${p.to || '…'})` : '';
       case 'AUDIT_EXPORT': return ` (${p.rows ?? '?'} dòng)`;
+      case 'SESSION_HIJACK': return ` (đăng nhập ở ${p.loginDevice || '?'}${p.loginIp ? `, IP ${p.loginIp}` : ''} – bị dùng ở ${p.usedDevice || '?'}). Nên đổi mật khẩu`;
+      case 'AUDIT_TAMPER': return `: ${(p.problems || []).slice(0, 3).join('; ')}`;
+      case 'TELEGRAM_LOGOUT_ALL': return ` (${p.sessions ?? 0} phiên, ${p.devices ?? 0} máy đã nhớ)`;
       default:
         if (r.target_type === 'STAFF' && target && !String(r.action).startsWith('LOGIN') && String(r.actor_id) !== String(r.target_id)) return ` ${target}`;
         if (r.target_type === 'KB_DOCUMENT') return ` #${r.target_id}${r.kb_title ? ` "${cut(r.kb_title, 50)}"` : ''}`;
@@ -148,7 +153,16 @@ function createChangeNotifier({ db, configService, healthMonitor, logger = conso
   }
 
   /** Tin cảnh báo tức thời cho các dòng urgent. */
-  function buildUrgent(rows) {
+  function buildHandoffs(rows) {
+    if (!rows.length || !getCfg('NOTIFY_HANDOFFS', true)) return [];
+    const base = (getCfg('PUBLIC_BASE_URL', null) || process.env.PUBLIC_BASE_URL || '').replace(/\/$/, '');
+    const items = rows.map((r) => `${hhmm(r.created_at)} · #${r.target_id}: "${cut(r.payload?.question, 160)}"${r.payload?.contact ? ` · liên hệ qua ${r.payload.contact}` : ''}`);
+    return pack(`📨 ${rows.length} câu hỏi mới của thí sinh chờ cán bộ trả lời${base ? `\n${base}/admin.html#handoff` : ''}`, [['', items]]);
+  }
+
+  function buildUrgent(allRows) {
+    const handoffs = allRows.filter((r) => r.action === HANDOFF_NEW);
+    const rows = allRows.filter((r) => r.action !== HANDOFF_NEW);
     const agg = rows.filter((r) => r.action === 'LOGIN_FAILED' || r.action === 'CHAT_SECRET_PROBE');
     const denied = rows.filter((r) => r.action === 'LOGIN_DENIED' || r.action === 'LOGIN_LOCKED');
     const newIp = rows.filter((r) => r.action === 'LOGIN_SUCCESS');
@@ -161,8 +175,7 @@ function createChangeNotifier({ db, configService, healthMonitor, logger = conso
       ['🔐 Tài khoản, quyền & cấu hình', rest.map(line)],
       ['📤 Xuất dữ liệu', exports.map(line)],
     ].filter(([, l]) => l.length);
-    if (!sections.length) return [];
-    return pack(`🚨 CẢNH BÁO – ${site()}`, sections);
+    return [...(sections.length ? pack(`🚨 CẢNH BÁO – ${site()}`, sections) : []), ...buildHandoffs(handoffs)];
   }
 
   async function digestStats(fromIso, toIso) {
@@ -172,7 +185,11 @@ function createChangeNotifier({ db, configService, healthMonitor, logger = conso
     const appt = await q('SELECT COUNT(*)::int AS n FROM appointments WHERE created_at > ? AND created_at <= ?');
     const ai = await q(`SELECT COUNT(*)::int AS n, COUNT(*) FILTER (WHERE NOT ok)::int AS err FROM ai_calls WHERE task <> 'TEST' AND created_at > ? AND created_at <= ?`);
     const alerts = await q(`SELECT COUNT(*)::int AS n FROM audit_logs WHERE created_at > ? AND created_at <= ? AND (action = ANY('{${[...URGENT].join(',')}}') OR (action = 'LOGIN_SUCCESS' AND payload->>'newIp' = 'true'))`);
-    return { questions: chat.n || 0, fallback: chat.miss || 0, appointments: appt.n || 0, aiCalls: ai.n || 0, aiErrors: ai.err || 0, alerts: alerts.n || 0 };
+    const ho = await q(`SELECT COUNT(*) FILTER (WHERE status IN ('NEW','ASSIGNED'))::int AS open,
+                               COUNT(*) FILTER (WHERE status = 'NEW' AND created_at < now() - interval '24 hours')::int AS overdue
+                          FROM handoff_requests WHERE ?::text IS NOT NULL AND ?::text IS NOT NULL`);
+    return { questions: chat.n || 0, fallback: chat.miss || 0, appointments: appt.n || 0, aiCalls: ai.n || 0, aiErrors: ai.err || 0, alerts: alerts.n || 0,
+      handoffOpen: ho.open || 0, handoffOverdue: ho.overdue || 0 };
   }
 
   async function buildDigest(rows, fromMs, toMs) {
@@ -190,8 +207,15 @@ function createChangeNotifier({ db, configService, healthMonitor, logger = conso
       `Thí sinh hỏi ${s.questions} câu${answered !== null ? ` (trả lời được ${answered}%)` : ''} · ${s.appointments} lịch hẹn mới`,
       `AI: ${s.aiCalls} lượt, ${s.aiErrors} lỗi · CSDL ${health.checks?.db?.latencyMs ?? '?'} ms · máy chủ chạy ${Math.floor(up / 3600)} giờ ${Math.floor((up % 3600) / 60)} phút`,
       `Cảnh báo đã gửi trong kỳ: ${s.alerts}`,
+      ...(s.handoffOpen ? [`📨 Câu hỏi chờ cán bộ: ${s.handoffOpen}${s.handoffOverdue ? ` – ⏰ ${s.handoffOverdue} câu QUÁ 24 GIỜ chưa ai nhận` : ''}`] : []),
       ...(health.problems || []).map((p) => `⚠️ ${p}`),
     ];
+    if (auditSeal) {
+      await auditSeal.seal().catch(() => 0);
+      const a = await auditSeal.anchor().catch(() => null);
+      // Mốc niêm phong: lưu tin Telegram này là có bằng chứng bên ngoài để đối chiếu nhật ký về sau.
+      if (a) lines.push(`🔏 Niêm phong nhật ký: #${a.seq} · ${a.hash.slice(0, 12)}`);
+    }
     const header = `${icon} ${site()} – báo cáo ${hhmm(fromMs)}–${hhmm(toMs)}: ${state}`;
     return pack(header, [
       ['', lines],
@@ -265,7 +289,14 @@ function createChangeNotifier({ db, configService, healthMonitor, logger = conso
       const { rows } = await c.query(`${SELECT_ROWS} WHERE a.created_at > to_timestamp(? / 1000.0) AND a.created_at <= to_timestamp(? / 1000.0) AND NOT (a.action = ANY(?)) ORDER BY a.id LIMIT 500`,
         [Number(last), t, [...URGENT]]);
       const messages = await buildDigest(rows, Number(last), t);
-      if (await send(messages)) { await setState(c, DIGEST_KEY, t); out.digestSent = messages.length; }
+      if (await send(messages)) {
+        await setState(c, DIGEST_KEY, t);
+        out.digestSent = messages.length;
+        if (auditSeal) {
+          const a = await auditSeal.anchor().catch(() => null);
+          if (a?.seq) await setState(c, 'audit_anchor', JSON.stringify({ seq: a.seq, hash: a.hash.slice(0, 12), at: t }));
+        }
+      }
       return out;
     });
   }

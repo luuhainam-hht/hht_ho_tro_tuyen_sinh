@@ -33,7 +33,7 @@ const csvCell = (x) => {
   return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-module.exports = function adminAuditRoutes({ db }) {
+module.exports = function adminAuditRoutes({ db, verifyAuditChain, auditSeal }) {
   const r = express.Router();
   r.use(requirePermission('AUDIT_VIEW'));
 
@@ -61,6 +61,18 @@ module.exports = function adminAuditRoutes({ db }) {
       auditRepository.facets(db, { targetTypes: scope.targetTypes, configKeys: scope.configKeys, actorId: scope.forcedActor }),
     ]);
     res.json({ page, size, ...data, facets, scope: scope.forcedActor ? 'OWN' : scope.targetTypes ? 'ADMISSION' : 'ALL', me: req.user.id });
+  }));
+
+  /** Tình trạng niêm phong nhật ký (Quản trị, Lãnh đạo): lần kiểm tra gần nhất + mốc hiện tại. */
+  const INTEGRITY_ROLES = ['SUPER_ADMIN', 'LEADER'];
+  const integrityGuard = (req, res, next) => (INTEGRITY_ROLES.includes(req.user.role) ? next() : res.status(403).json({ error: 'Chỉ Quản trị hệ thống và Lãnh đạo xem được' }));
+  r.get('/integrity', integrityGuard, ah(async (req, res) => {
+    const { rows } = await db.query("SELECT key, value FROM notify_state WHERE key IN ('audit_verify', 'audit_anchor')");
+    const get = (k) => { try { return JSON.parse(rows.find((x) => x.key === k)?.value || 'null'); } catch { return null; } };
+    res.json({ last: get('audit_verify'), telegramAnchor: get('audit_anchor'), current: await auditSeal.anchor() });
+  }));
+  r.post('/verify', integrityGuard, ah(async (req, res) => {
+    res.json(await verifyAuditChain({ source: 'manual', actorId: req.user.id }));
   }));
 
   r.get('/export', ah(async (req, res) => {

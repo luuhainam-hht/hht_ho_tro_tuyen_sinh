@@ -191,6 +191,7 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
       rescheduleLeft: Math.max(0, configService.get('APPOINTMENT_MAX_RESCHEDULE') - a.reschedule_count),
       contactName: maskName(a.contact_name), trackUrl: `/hen.html?code=${a.code}`, createdAt: a.created_at,
       checkedInAt: a.checked_in_at, completedAt: a.completed_at, cancelledAt: a.cancelled_at,
+      hasPhone: Boolean(a.contact_phone), personalDataErased: !a.contact_name && !a.contact_phone && !a.contact_email && !a.contact_address,
       history: (await appointmentRepository.listHistory(db, a.id)).map((h) => ({
         from: h.from_status, to: h.to_status, at: h.created_at, byStaff: h.by_staff,
         kind: h.from_status === 'BOOKED' && h.to_status === 'BOOKED' ? 'RESCHEDULED' : h.to_status,
@@ -239,6 +240,44 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
   }
 
   const cancel = (code, opts = {}) => transition(code, 'CANCELLED', opts);
+
+  /**
+   * Thí sinh tự xóa thông tin cá nhân của lịch hẹn (quyền xóa dữ liệu – Nghị định 13/2023/NĐ-CP).
+   * - Lịch chưa diễn ra: hủy lịch (trả chỗ) rồi xóa; đã hủy/vắng: xóa ngay.
+   * - Đã check-in / đã nộp hồ sơ: không tự xóa (hồ sơ tuyển sinh Nhà trường phải lưu theo quy chế) -> liên hệ Phòng TS.
+   * - Có SĐT thì phải nhập đúng 4 số cuối: người chỉ nhặt được mã hẹn không xóa được dữ liệu của người khác.
+   * Xóa: họ tên, SĐT, email, địa chỉ. Giữ mã, ngày giờ, ngành, lịch sử trạng thái (không định danh) cho thống kê.
+   */
+  async function erasePersonalData(rawCode, { phoneLast4 = '', ip = null } = {}) {
+    const code = parseCode(rawCode);
+    const result = await db.withTransaction(async (c) => {
+      const a = await appointmentRepository.findByCodeForUpdate(c, code);
+      if (!a) throw new HttpError(404, 'Không tìm thấy lịch hẹn với mã này');
+      if (a.status === 'CHECKED_IN' || a.status === 'COMPLETED') {
+        throw new HttpError(409, 'Hồ sơ đã được tiếp nhận nên thông tin do Nhà trường lưu theo quy chế tuyển sinh. Vui lòng liên hệ Phòng Tuyển sinh nếu muốn rút hồ sơ.');
+      }
+      if (!a.contact_name && !a.contact_phone && !a.contact_email && !a.contact_address) return { already: true, code: a.code };
+      if (a.contact_phone) {
+        const digits = String(a.contact_phone).replace(/\D/g, '');
+        if (!/^\d{4}$/.test(String(phoneLast4)) || !digits.endsWith(String(phoneLast4))) throw new HttpError(400, 'Bốn số cuối điện thoại không khớp với số đã khai khi đặt lịch');
+      }
+      const wasBooked = a.status === 'BOOKED';
+      if (wasBooked) {
+        await appointmentRepository.findSlotForUpdate(c, a.slot_id);
+        await appointmentRepository.adjustBooked(c, a.slot_id, -1);
+      }
+      await c.query(
+        `UPDATE appointments SET contact_name = NULL, contact_phone = NULL, contact_email = NULL, contact_address = NULL,
+           status = CASE WHEN status = 'BOOKED' THEN 'CANCELLED' ELSE status END,
+           cancelled_at = CASE WHEN status = 'BOOKED' THEN now() ELSE cancelled_at END, updated_at = now() WHERE id = ?`, [a.id],
+      );
+      if (wasBooked) await appointmentRepository.insertHistory(c, { appointmentId: a.id, fromStatus: 'BOOKED', toStatus: 'CANCELLED', note: 'Thí sinh hủy và yêu cầu xóa thông tin cá nhân' });
+      await auditRepository.insert(c, { actorId: null, action: 'APPOINTMENT_ERASED', targetType: 'APPOINTMENT', targetId: a.code, payload: { cancelled: wasBooked }, ip });
+      return { code: a.code, cancelled: wasBooked };
+    });
+    if (result.cancelled) broadcast(EVENT.CANCELLED, { code: result.code });
+    return { ok: true, ...result, appointment: await view(result.code) };
+  }
   const complete = (code, opts) => transition(code, 'COMPLETED', opts);
   const checkIn = (code, opts) => transition(code, 'CHECKED_IN', {
     ...opts,
@@ -264,7 +303,9 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
       if (slotDate(target) !== slotDate(slots.get(Number(a.slot_id)))) await assertDayCapacity(c, slotDate(target));
       await appointmentRepository.adjustBooked(c, a.slot_id, -1);
       await appointmentRepository.adjustBooked(c, newSlotId, 1);
-      const updated = await appointmentRepository.update(c, a.id, { slot_id: newSlotId, reschedule_count: a.reschedule_count + 1 });
+      const updated = await appointmentRepository.update(c, a.id, {
+        slot_id: newSlotId, reschedule_count: a.reschedule_count + 1, remind_status: null, reminded_at: null, remind_channel: null, remind_error: null, // ngày mới -> nhắc lại
+      });
       await appointmentRepository.insertHistory(c, { appointmentId: a.id, fromStatus: 'BOOKED', toStatus: 'BOOKED', note: `Đổi khung ${a.slot_id} -> ${newSlotId}` });
       return updated;
     });
@@ -378,7 +419,7 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
   }
 
   return {
-    generateSlots, availableSlots, evaluateChecklist, book, view, recover, cancel, reschedule, checkIn, complete, markNoShows, ics,
+    generateSlots, availableSlots, evaluateChecklist, book, view, recover, cancel, erasePersonalData, reschedule, checkIn, complete, markNoShows, ics,
     adminDay, adminCalendar, updateSlot, setHoliday, parseCode, setDayLimit, adminList, exportData, effectiveLimit,
   };
 }

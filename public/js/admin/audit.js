@@ -10,6 +10,7 @@
     TWOFA_ENABLE: 'Bật xác thực 2 lớp', TWOFA_DISABLE: 'Tắt xác thực 2 lớp', TWOFA_RECOVERY_REGENERATE: 'Tạo lại mã dự phòng', STAFF_RESET_2FA: 'Gỡ liên kết Telegram', TELEGRAM_LINK: 'Liên kết Telegram', TELEGRAM_UNLINK: 'Hủy liên kết Telegram', LOGIN_DENIED: 'Chặn đăng nhập từ Telegram', DEVICES_FORGET: 'Quên máy đã nhớ',
     CHAT_SECRET_PROBE: 'Dò bí mật qua khung chat', ANALYTICS_EXPORT: 'Xuất báo cáo Excel', AUDIT_EXPORT: 'Xuất nhật ký thao tác', KB_PUBLISHED: 'Công bố tài liệu', KB_ARCHIVED: 'Lưu trữ tài liệu', KB_READY: 'Đưa tài liệu về chờ duyệt', STAFF_CREATE: 'Tạo tài khoản', STAFF_UPDATE: 'Sửa tài khoản', STAFF_DELETE: 'Xóa tài khoản', STAFF_RESET_PASSWORD: 'Cấp mật khẩu tạm',
     STAFF_SET_PASSWORD: 'Đặt mật khẩu', STAFF_UNLOCK: 'Gỡ tạm khóa', STAFF_LOGOUT_ALL: 'Đăng xuất mọi thiết bị', PASSWORD_CHANGE: 'Tự đổi mật khẩu',
+    HANDOFF_CREATED: 'Thí sinh gửi câu hỏi chờ cán bộ', SESSION_HIJACK: 'Phiên bị dùng ở trình duyệt khác (đã hủy)', AUDIT_TAMPER: 'Phát hiện nhật ký bị sửa/xóa', TELEGRAM_LOGOUT_ALL: 'Đăng xuất mọi nơi từ Telegram', ZALO_TOKEN_SET: 'Nhập mã kết nối Zalo OA', ZALO_TEST: 'Gửi thử mã qua Zalo',
     STAFF_EXPORT: 'Xuất danh sách tài khoản', STAFF_EXPORT_PASSWORDS: 'Xuất mật khẩu tạm',
     AI_KEY_ADD: 'Thêm khóa AI', AI_KEY_UPDATE: 'Sửa khóa AI', AI_KEY_DELETE: 'Xóa khóa AI', AI_CACHE_CLEAR: 'Xóa bộ nhớ đệm AI',
     MAJOR_CREATE: 'Thêm ngành', MAJOR_UPDATE: 'Sửa ngành', MAJOR_DELETE: 'Xóa ngành',
@@ -20,7 +21,7 @@
     CONTACT_CARD_CREATE: 'Thêm thẻ cán bộ tư vấn', CONTACT_CARD_UPDATE: 'Sửa thẻ cán bộ tư vấn', CONTACT_CARD_DELETE: 'Xóa thẻ cán bộ tư vấn',
     CONTACT_CARD_PHOTO: 'Đổi ảnh cán bộ tư vấn', CONTACT_CARD_PHOTO_DELETE: 'Xóa ảnh cán bộ tư vấn', CONTACT_CARD_REORDER: 'Sắp xếp đội ngũ tư vấn',
     ADMISSION_ITEM_CREATE: 'Thêm mục tuyển sinh', ADMISSION_ITEM_UPDATE: 'Sửa mục tuyển sinh', ADMISSION_ITEM_DELETE: 'Xóa mục tuyển sinh',
-    APPOINTMENT_CHECKED_IN: 'Check-in lịch hẹn', APPOINTMENT_COMPLETED: 'Tiếp nhận hồ sơ', APPOINTMENT_CANCELLED: 'Hủy lịch hẹn', APPOINTMENT_NO_SHOW: 'Đánh dấu vắng',
+    APPOINTMENT_CHECKED_IN: 'Check-in lịch hẹn', APPOINTMENT_COMPLETED: 'Tiếp nhận hồ sơ', APPOINTMENT_CANCELLED: 'Hủy lịch hẹn', APPOINTMENT_NO_SHOW: 'Đánh dấu vắng', APPOINTMENT_ERASED: 'Thí sinh tự xóa thông tin cá nhân',
     APPOINTMENT_EXPORT: 'Xuất danh sách lịch hẹn', SLOT_UPDATE: 'Sửa khung giờ', HOLIDAY_SET: 'Đặt ngày nghỉ', HOLIDAY_REMOVE: 'Bỏ ngày nghỉ',
     DAY_LIMIT_SET: 'Đặt giới hạn hồ sơ ngày', DAY_LIMIT_REMOVE: 'Bỏ giới hạn hồ sơ ngày',
     FAQ_CREATE: 'Thêm hỏi đáp', FAQ_UPDATE: 'Sửa hỏi đáp', FAQ_APPROVED: 'Duyệt hỏi đáp', FAQ_ARCHIVED: 'Lưu trữ hỏi đáp', FAQ_DRAFT: 'Chuyển hỏi đáp về nháp',
@@ -80,6 +81,29 @@
     return [el('span', { class: 'small muted' }, TARGET[a.target_type] || a.target_type), ' ', name ? el('strong', {}, name) : null, id && !name ? id : null, name && id ? el('span', { class: 'tiny muted' }, ` (${id})`) : null];
   };
 
+  /** Khung "Niêm phong nhật ký" (Quản trị, Lãnh đạo): lần kiểm tra gần nhất, mốc Telegram, nút kiểm tra ngay. */
+  async function integrityBox() {
+    let st;
+    try { st = await apiClient.get('/api/admin/audit/integrity'); } catch { return null; } // không có quyền -> không hiện
+    const box = el('div', { class: 'panel mb-m', 'data-integrity': '' });
+    const paint = (last) => {
+      const ok = last?.ok;
+      box.replaceChildren(
+        el('h3', {}, '🔏 Niêm phong nhật ký (chống sửa/xóa)'),
+        el('p', { class: 'small' }, 'Mỗi thao tác được nối vào chuỗi băm SHA-256; CSDL chặn sửa/xóa nhật ký. Mốc niêm phong được gửi kèm báo cáo Telegram định kỳ làm bằng chứng bên ngoài.'),
+        el('p', {}, last
+          ? el('span', { class: `badge ${ok ? 'badge--go' : 'badge--stop'}` }, ok ? `Toàn vẹn ✓ – đã kiểm ${last.checked.toLocaleString('vi-VN')} dòng lúc ${dt(last.at)}` : `PHÁT HIỆN BẤT THƯỜNG lúc ${dt(last.at)}`)
+          : el('span', { class: 'badge badge--wait' }, 'Chưa kiểm tra lần nào (tự kiểm tra lúc 3 giờ sáng)')),
+        last && !ok ? el('ul', { class: 'diff-list' }, last.problems.map((x) => el('li', {}, `${x.seq ? `Dòng #${x.seq}: ` : ''}${x.reason}`))) : null,
+        el('p', { class: 'tiny muted' }, `Mốc hiện tại: #${st.current.seq} · ${st.current.hash.slice(0, 12)}`,
+          st.telegramAnchor ? ` · mốc đã gửi Telegram: #${st.telegramAnchor.seq} · ${st.telegramAnchor.hash}` : ''),
+        el('button', { class: 'btn btn--sm', type: 'button', 'data-action': 'audit-verify' }, 'Kiểm tra ngay'));
+    };
+    paint(st.last);
+    box._paint = paint;
+    return box;
+  }
+
   /** Dựng khung nhật ký (bộ lọc, bảng, phân trang, xuất CSV) vào phần tử root. */
   async function render(root, { title = null } = {}) {
     const st = root._auditState || (root._auditState = { page: 1 });
@@ -100,8 +124,10 @@
       r.scope === 'OWN' ? null : el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'mine', checked: Boolean(st.mine) }), 'Chỉ thao tác của tôi'),
       el('button', { class: 'btn btn--sm btn--primary', type: 'submit' }, 'Lọc'),
       el('button', { class: 'btn btn--sm', type: 'button', 'data-action': 'audit-export' }, 'Xuất CSV'));
+    const integrity = r.scope === 'OWN' ? null : await integrityBox();
     root.replaceChildren(
       title ? el('h3', {}, title) : null,
+      integrity,
       el('p', { class: 'small muted' }, r.scope === 'ALL' ? 'Toàn bộ thao tác trên hệ thống.' : r.scope === 'ADMISSION'
         ? 'Mọi thao tác nghiệp vụ tuyển sinh: ngành, hệ, kinh phí, thông tin tuyển sinh, liên hệ, lịch hẹn (tiếp nhận, check-in, hủy, giới hạn ngày), hỏi đáp, câu hỏi chờ cán bộ, kho tri thức.'
         : 'Các thao tác do chính bạn thực hiện.'),
@@ -125,6 +151,15 @@
       const fd = new FormData(f);
       host._auditState = { page: 1, from: fd.get('from'), to: fd.get('to'), q: fd.get('q'), action: fd.get('action'), actorId: fd.get('actorId') || '', mine: fd.get('mine') === 'on' };
       render(host).catch((e) => toast(e.message, 'error'));
+    },
+    async 'audit-verify'(b) {
+      const box = b.closest('[data-integrity]');
+      b.disabled = true; b.textContent = 'Đang kiểm tra…';
+      try {
+        const r = await apiClient.post('/api/admin/audit/verify', {});
+        toast(r.ok ? `Nhật ký toàn vẹn (${r.checked} dòng)` : 'Phát hiện nhật ký bị sửa/xóa – đã báo Telegram', r.ok ? 'ok' : 'error');
+        const host = hostOf(b); if (host) await render(host); else box._paint(r);
+      } catch (e) { toast(e.message, 'error'); b.disabled = false; b.textContent = 'Kiểm tra ngay'; }
     },
     'audit-page'(b) { const host = hostOf(b); host._auditState.page = Number(b.dataset.p); render(host).catch((e) => toast(e.message, 'error')); },
     async 'audit-export'(b) {

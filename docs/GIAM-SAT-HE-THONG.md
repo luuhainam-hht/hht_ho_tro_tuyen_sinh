@@ -42,6 +42,7 @@ Khi hết lỗi, hệ thống gửi thêm tin "✅ … đã hoạt động bình
 
 **Nhịp thông báo Telegram** (chi tiết ở `docs/BAO-MAT.md` mục 4):
 - **Có lỗi → gửi ngay**, không chờ: lỗi 500 (kèm đường dẫn + mã lỗi), CSDL/AI hỏng, cảnh báo bảo mật. Cùng một lỗi chỉ báo lại sau 10 phút.
+- **Thí sinh gửi câu hỏi chờ cán bộ → báo ngay** vào nhóm (không kèm SĐT/email; tắt bằng `NOTIFY_HANDOFFS`); câu quá 24 giờ chưa ai nhận được nhắc trong báo cáo định kỳ. Gõ `/cho` trong nhóm để xem danh sách.
 - **Không lỗi → báo cáo 30 phút/lần** "🟢 hoạt động bình thường" kèm thống kê. Không nhận được báo cáo nghĩa là máy chủ đã ngừng → kiểm tra ngay.
 
 Bot dùng chung token này để gửi mã xác nhận đăng nhập cho cán bộ. Bot nhận tin (nút bấm, liên kết) chỉ ở bản production; máy thử nghiệm cần thì đặt `TELEGRAM_POLLING=true` và tạm dừng bản Render.
@@ -94,3 +95,25 @@ Mở `https://<địa chỉ trang>/api/health/deep`, kết quả có dạng:
 ```
 
 `alertChannels` rỗng nghĩa là chưa cấu hình kênh cảnh báo nào.
+
+## Thử chịu tải
+
+```
+npm run load                                   # máy local: 50 người cùng lúc, 30 giây
+npm run load -- --users 300 --seconds 60       # nhiều hơn
+npm run load -- --url https://<máy thử nghiệm> --users 200
+```
+
+Mỗi "người" mở trang chủ → xem thông tin → mở khung chat → hỏi 1 câu → đọc 0,5–2 giây → lặp lại. Kết quả in thời gian phản hồi p50/p95/p99 và tỉ lệ lỗi; đạt khi lỗi < 1% và p95 < 2 giây.
+
+Kết quả đo 12/2026 (máy 2 nhân, máy chủ và công cụ đo chạy chung, câu hỏi có trong Hỏi đáp, không gọi AI):
+
+| Số người cùng lúc | Yêu cầu/giây | p95 trang chủ | p95 hỏi trợ lý | Lỗi |
+|---|---|---|---|---|
+| 100 | ~280 | 12 ms | 25 ms | 0% |
+| 500 | ~570–630 | 44–73 ms | 1,6–2,0 giây | 0% |
+
+Câu hỏi phải gọi AI chậm hơn theo tốc độ nhà cung cấp AI (thường 1–4 giây) – không phụ thuộc máy chủ.
+
+Lưu ý: máy chủ giới hạn tần suất theo IP, nên chạy từ một máy sẽ gặp 429 (bảo vệ chống spam hoạt động đúng). Đo năng lực thật trên máy thử nghiệm với `RATE_LIMIT_ENABLED=false` – **không** tắt trên bản thật.
+

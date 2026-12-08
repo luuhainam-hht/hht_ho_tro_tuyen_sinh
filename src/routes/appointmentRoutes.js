@@ -52,6 +52,9 @@ module.exports = function appointmentRoutes({ appointmentService, otpService, vi
 
   r.get('/:code', limits.codeLookup, ah(async (req, res) => res.json(await appointmentService.view(req.params.code))));
   r.post('/:code/cancel', limits.codeLookup, ah(async (req, res) => res.json(await appointmentService.cancel(req.params.code))));
+  r.post('/:code/erase', limits.codeRecover, ah(async (req, res) => res.json(await appointmentService.erasePersonalData(req.params.code, {
+    phoneLast4: v.str(req.body, 'phoneLast4', { max: 4, pattern: /^\d{4}$/ }) || '', ip: req.ip,
+  }))));
   r.post('/:code/reschedule', limits.codeLookup, ah(async (req, res) => {
     res.json(await appointmentService.reschedule(req.params.code, v.int(req.body, 'slotId', { label: 'Khung giờ', required: true, min: 1 })));
   }));

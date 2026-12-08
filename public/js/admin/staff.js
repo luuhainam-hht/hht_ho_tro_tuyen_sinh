@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   const SECURITY_KEYS = ['TWO_FACTOR_REQUIRED', 'PASSWORD_MIN_LENGTH', 'SESSION_TTL_HOURS', 'SESSION_IDLE_MINUTES', 'LOGIN_MAX_FAILED_ATTEMPTS', 'LOGIN_LOCK_MINUTES',
-    'NOTIFY_CHANGES_ENABLED', 'NOTIFY_DIGEST_MINUTES', 'NOTIFY_LOGINS', 'NOTIFY_CONTENT_CHANGES'];
+    'SESSION_BIND_BROWSER', 'NOTIFY_CHANGES_ENABLED', 'NOTIFY_DIGEST_MINUTES', 'NOTIFY_LOGINS', 'NOTIFY_CONTENT_CHANGES', 'NOTIFY_HANDOFFS'];
   /** Bảng có menu thả xuống: không cắt menu ở màn hình rộng (màn hẹp vẫn cuộn ngang). */
   const withMenus = (t) => { t.classList.add('table-wrap--menus'); return t; };
   const isLocked = (u) => u.locked_until && new Date(u.locked_until) > new Date();

@@ -178,6 +178,64 @@ const MIGRATIONS = [
             last_used_at TIMESTAMPTZ NOT NULL DEFAULT now(), created_at TIMESTAMPTZ NOT NULL DEFAULT now());
           CREATE INDEX IF NOT EXISTS idx_trusted_devices_staff ON trusted_devices (staff_id);`,
   },
+  {
+    // Nhật ký chống sửa: niêm phong chuỗi băm (src/services/auditSeal.js) + CSDL chặn sửa/xóa.
+    // actor_ref: bản sao bất biến của actor_id (actor_id bị đặt NULL khi xóa tài khoản – vẫn cho phép).
+    id: '2026-12-08-audit-seal',
+    sql: `ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS actor_ref BIGINT;
+          ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS chain_seq BIGINT;
+          ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS prev_hash TEXT;
+          ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS hash TEXT;
+          UPDATE audit_logs SET actor_ref = actor_id WHERE actor_ref IS NULL AND actor_id IS NOT NULL;
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_logs_chain_seq ON audit_logs (chain_seq);
+          CREATE INDEX IF NOT EXISTS idx_audit_logs_unsealed ON audit_logs (id) WHERE hash IS NULL;
+
+          CREATE OR REPLACE FUNCTION audit_logs_before_insert() RETURNS trigger LANGUAGE plpgsql AS $f$
+          BEGIN
+            NEW.actor_ref := COALESCE(NEW.actor_ref, NEW.actor_id);
+            RETURN NEW;
+          END $f$;
+
+          CREATE OR REPLACE FUNCTION audit_logs_guard() RETURNS trigger LANGUAGE plpgsql AS $f$
+          BEGIN
+            IF TG_OP = 'DELETE' OR TG_OP = 'TRUNCATE' THEN
+              RAISE EXCEPTION 'Nhật ký thao tác chỉ được ghi thêm, không được xóa' USING ERRCODE = 'insufficient_privilege';
+            END IF;
+            IF (NEW.id, NEW.actor_ref, NEW.action, NEW.target_type, NEW.target_id, NEW.reason, NEW.payload, NEW.ip, NEW.created_at)
+               IS DISTINCT FROM (OLD.id, OLD.actor_ref, OLD.action, OLD.target_type, OLD.target_id, OLD.reason, OLD.payload, OLD.ip, OLD.created_at)
+               OR (NEW.actor_id IS DISTINCT FROM OLD.actor_id AND NEW.actor_id IS NOT NULL)
+               OR (OLD.hash IS NOT NULL AND (NEW.hash, NEW.prev_hash, NEW.chain_seq) IS DISTINCT FROM (OLD.hash, OLD.prev_hash, OLD.chain_seq)) THEN
+              RAISE EXCEPTION 'Nhật ký thao tác không được sửa' USING ERRCODE = 'insufficient_privilege';
+            END IF;
+            RETURN NEW;
+          END $f$;
+
+          DROP TRIGGER IF EXISTS audit_logs_actor_ref ON audit_logs;
+          CREATE TRIGGER audit_logs_actor_ref BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION audit_logs_before_insert();
+          DROP TRIGGER IF EXISTS audit_logs_no_update ON audit_logs;
+          CREATE TRIGGER audit_logs_no_update BEFORE UPDATE OR DELETE ON audit_logs FOR EACH ROW EXECUTE FUNCTION audit_logs_guard();
+          DROP TRIGGER IF EXISTS audit_logs_no_truncate ON audit_logs;
+          CREATE TRIGGER audit_logs_no_truncate BEFORE TRUNCATE ON audit_logs FOR EACH STATEMENT EXECUTE FUNCTION audit_logs_guard();
+          ALTER TABLE jobs DROP CONSTRAINT IF EXISTS jobs_type_check;
+          ALTER TABLE jobs ADD CONSTRAINT jobs_type_check CHECK (type IN ('INGEST_DOCUMENT', 'REEMBED_ALL', 'CLASSIFY_MESSAGES',
+            'PURGE_OLD_DATA', 'GENERATE_SLOTS', 'APPOINTMENT_NO_SHOW', 'VERIFY_AUDIT'));`,
+  },
+  {
+    // Mã truy cập dịch vụ bên ngoài (Zalo OA) – lưu mã hóa AES-256-GCM, làm mới tự động.
+    id: '2026-12-08-integration-tokens',
+    sql: `CREATE TABLE IF NOT EXISTS integration_tokens (
+            name TEXT PRIMARY KEY, value_enc TEXT NOT NULL DEFAULT '', expires_at TIMESTAMPTZ, last_error TEXT,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now());`,
+  },
+  {
+    // Nhắc lịch hẹn hôm trước (Zalo/SMS) – src/services/submission/appointmentReminder.js
+    id: '2026-12-08-appointment-reminder',
+    sql: `ALTER TABLE appointments ADD COLUMN IF NOT EXISTS remind_status TEXT CHECK (remind_status IN ('SENDING', 'SENT', 'FAILED'));
+          ALTER TABLE appointments ADD COLUMN IF NOT EXISTS reminded_at TIMESTAMPTZ;
+          ALTER TABLE appointments ADD COLUMN IF NOT EXISTS remind_channel TEXT;
+          ALTER TABLE appointments ADD COLUMN IF NOT EXISTS remind_error TEXT;
+          CREATE INDEX IF NOT EXISTS idx_appointments_remind ON appointments (slot_id) WHERE status = 'BOOKED' AND remind_status IS NULL;`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {

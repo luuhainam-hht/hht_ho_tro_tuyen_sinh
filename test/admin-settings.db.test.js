@@ -122,10 +122,10 @@ test('đặt mật khẩu cho cán bộ: đăng nhập được bằng mật kh�
   await request(app).post(`/api/admin/staff/${id}/set-password`).set(H.leader).send({ newPassword: 'TuVanVien2026' }).expect(403);
   await request(app).post(`/api/admin/staff/${id}/set-password`).set(H.admin).send({ newPassword: 'ngan1' }).expect(400);
   await request(app).post(`/api/admin/staff/${id}/set-password`).set(H.admin).send({ newPassword: 'tuvan2026abc' }).expect(400); // chứa tên đăng nhập
-  await request(app).post(`/api/admin/staff/${id}/set-password`).set(H.admin).send({ newPassword: 'TuyenSinh2026hht', requireChange: false }).expect(200);
+  await request(app).post(`/api/admin/staff/${id}/set-password`).set(H.admin).send({ newPassword: 'HoSoNhapHoc2026x', requireChange: false }).expect(200);
   await request(app).get('/api/auth/me').set(old).expect(401);
   await request(app).post('/api/auth/login').send({ username: 'tuvan', password: PASSWORD }).expect(401);
-  const ok = await request(app).post('/api/auth/login').send({ username: 'tuvan', password: 'TuyenSinh2026hht' }).expect(200);
+  const ok = await request(app).post('/api/auth/login').send({ username: 'tuvan', password: 'HoSoNhapHoc2026x' }).expect(200);
   assert.equal(ok.body.user.mustChangePassword, false);
   const me = await request(app).get('/api/admin/staff').set(H.admin).expect(200);
   const u = me.body.items.find((x) => x.username === 'tuvan');
@@ -158,7 +158,7 @@ test('chính sách mật khẩu & phiên theo cấu hình: độ dài tối thi�
   assert.equal((await request(app).get('/api/auth/me').set(H.admin).expect(200)).body.policy.passwordMinLength, 14);
   const id = (await ctx.db.query("SELECT id FROM staff WHERE username = 'canbo.moi'")).rows[0].id;
   await request(app).post(`/api/admin/staff/${id}/set-password`).set(H.admin).send({ newPassword: 'TuyenSinh2026' }).expect(400);
-  await request(app).post(`/api/admin/staff/${id}/set-password`).set(H.admin).send({ newPassword: 'TuyenSinh2026hht' }).expect(200);
+  await request(app).post(`/api/admin/staff/${id}/set-password`).set(H.admin).send({ newPassword: 'HoSoNhapHoc2026x' }).expect(200);
 
   await setConfig('LOGIN_MAX_FAILED_ATTEMPTS', '3').expect(200);
   for (let i = 0; i < 2; i += 1) await request(app).post('/api/auth/login').send({ username: 'canbo.moi', password: 'sai' }).expect(401);

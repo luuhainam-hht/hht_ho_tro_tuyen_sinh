@@ -11,7 +11,7 @@ function requireAuth(authService, { allowPasswordChangePending = false } = {}) {
   return async (req, _res, next) => {
     try {
       const token = readBearer(req);
-      const user = token ? await authService.resolveToken(token) : null;
+      const user = token ? await authService.resolveToken(token, { userAgent: req.get('user-agent') || '', ip: req.ip }) : null;
       if (!user) throw new HttpError(401, 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
       // Tài khoản mới/được đặt lại mật khẩu: bắt đổi mật khẩu trước khi dùng chức năng khác.
       if (user.mustChangePassword && !allowPasswordChangePending) throw new HttpError(403, 'Bạn cần đổi mật khẩu trước khi tiếp tục', 'MUST_CHANGE_PASSWORD');

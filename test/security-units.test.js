@@ -54,3 +54,12 @@ test('Tệp tải lên: nội dung phải đúng đuôi tên', () => {
   assert.ok(contentMatches('image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])));
   assert.ok(!contentMatches('application/vnd.openxmlformats-officedocument.wordprocessingml.document', Buffer.from('PK\x03\x04 xl/workbook.xml')));
 });
+
+test('Mật khẩu dễ đoán bị chặn: từ hay bị dò + số/ký tự, dãy số, ít ký tự; cụm từ dài vẫn được', () => {
+  const { predictableReason, assertStrongPassword } = require('../src/utils/passwordPolicy');
+  for (const p of ['Matkhau@2026', 'Hht123456!', 'Admin2026!!', 'Password123', 'TuyenSinh2026', '1234567890', 'aaaa1111aaaa', 'Quản trị 2026']) {
+    assert.ok(predictableReason(p), `phải chặn ${p}`);
+  }
+  for (const p of ['MatKhauTest2026', 'DanhGia2026moi', 'toi di hoc luc 7 gio sang', 'Ca phe sua 3 ly!']) assert.equal(predictableReason(p), null, p);
+  assert.throws(() => assertStrongPassword('Matkhau@2026', 'tuvan1'), /quá dễ đoán/);
+});

@@ -337,11 +337,28 @@ function createAuthService({ db, configService = null, telegramBot = null, logge
     return { removed: rowCount };
   }
 
-  async function resolveToken(token) {
+  /**
+   * ctx {userAgent, ip}: có thì kiểm tra phiên đang dùng đúng trình duyệt đã đăng nhập (SESSION_BIND_BROWSER).
+   * Mã phiên bị lấy cắp (XSS, máy nhiễm mã độc, chép từ máy khác) dùng ở trình duyệt/hệ điều hành khác
+   * -> hủy phiên ngay + cảnh báo Telegram. So theo "loại trình duyệt + hệ điều hành" nên trình duyệt tự cập nhật
+   * phiên bản giữa chừng không bị đăng xuất nhầm.
+   */
+  async function resolveToken(token, ctx = null) {
     if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
     const p = policy();
     const r = await sessionRepository.touchValid(db, sha256(token), p.idleSeconds || null);
-    return r && toUser(r, { requiredRoles: p.twoFactorRoles });
+    if (!r) return null;
+    if (ctx && r.session_ua && configService?.getOr?.('SESSION_BIND_BROWSER', true) !== false
+        && deviceLabel(ctx.userAgent) !== deviceLabel(r.session_ua)) {
+      await sessionRepository.remove(db, sha256(token));
+      await auditRepository.insert(db, {
+        actorId: r.id, action: 'SESSION_HIJACK', targetType: 'STAFF', targetId: r.id, ip: ctx.ip,
+        payload: { loginDevice: deviceLabel(r.session_ua), usedDevice: deviceLabel(ctx.userAgent), loginIp: r.session_ip, usedIp: ctx.ip },
+      });
+      logger?.warn?.(`[auth] hủy phiên của ${r.username}: dùng ở ${deviceLabel(ctx.userAgent)} (đăng nhập ở ${deviceLabel(r.session_ua)})`);
+      return null;
+    }
+    return toUser(r, { requiredRoles: p.twoFactorRoles });
   }
 
   const logout = (token) => (token ? sessionRepository.remove(db, sha256(token)) : null);

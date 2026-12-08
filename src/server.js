@@ -129,7 +129,7 @@ async function start() {
     logger.error('[process] promise bị từ chối chưa xử lý:', reason);
     c.healthMonitor.reportError(reason, { source: 'Lỗi chưa xử lý (unhandledRejection)' });
   });
-  c.telegramBot.start({ onStart: c.authService.handleTelegramStart, onCallback: c.authService.handleTelegramCallback });
+  c.telegramBot.start({ onStart: c.authService.handleTelegramStart, onCallback: c.authService.handleTelegramCallback, onCommand: c.telegramCommands.handle });
   // Báo máy chủ (khởi động lại) qua Telegram: khởi động bất thường lúc nửa đêm là dấu hiệu cần kiểm tra.
   if (env.NODE_ENV === 'production' && c.healthMonitor.channels().length) {
     const time = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });

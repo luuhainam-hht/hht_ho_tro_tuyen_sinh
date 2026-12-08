@@ -14,7 +14,7 @@ const { hmac, sha256 } = require('../utils/crypto');
 const MAX_ATTEMPTS = 5;
 const TOKEN_TTL_MINUTES = 30;
 
-function createOtpService({ db, configService, logger = console, fetchImpl = (...a) => fetch(...a) }) {
+function createOtpService({ db, configService, logger = console, fetchImpl = (...a) => fetch(...a), zalo = null }) {
   const secret = () => env.VISITOR_HASH_SECRET || 'hht-otp';
   const codeHash = (phone, code) => hmac(secret(), `otp:${phone}:${code}`);
   const cfg = (k, d) => configService.getOr(k, d);
@@ -62,16 +62,28 @@ function createOtpService({ db, configService, logger = console, fetchImpl = (..
     if (recent.length >= cfg('OTP_MAX_PER_HOUR', 5)) throw new HttpError(429, 'Số điện thoại này đã nhận quá nhiều mã trong 1 giờ. Vui lòng thử lại sau hoặc gọi hotline.');
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     const minutes = cfg('OTP_TTL_MINUTES', 5);
-    if (mode() === 'SMS') {
-      const msg = cfg('SMS_MESSAGE_TEMPLATE', 'Ma xac thuc HHT: {code}').replace(/\{code\}/g, code).replace(/\{minutes\}/g, String(minutes));
-      await sendSms(phone, msg);
+    const smsText = () => cfg('SMS_MESSAGE_TEMPLATE', 'Ma xac thuc HHT: {code}').replace(/\{code\}/g, code).replace(/\{minutes\}/g, String(minutes));
+    let channel = mode() === 'DEMO' ? 'DEMO' : 'SMS';
+    if (mode() === 'SMS') await sendSms(phone, smsText());
+    if (mode() === 'ZALO' || mode() === 'ZALO_SMS') {
+      // Zalo (tin mẫu ZNS của OA Trường) trước; ZALO_SMS: Zalo lỗi (SĐT không dùng Zalo, hết quota…) thì gửi SMS.
+      try {
+        if (!zalo) throw new Error('Chưa khởi tạo kênh Zalo');
+        await zalo.sendOtp(phone, code, { minutes });
+        channel = 'ZALO';
+      } catch (err) {
+        logger.warn('[otp] gửi qua Zalo lỗi:', err.message);
+        if (mode() !== 'ZALO_SMS') throw new HttpError(502, 'Không gửi được mã qua Zalo (số điện thoại cần dùng Zalo). Vui lòng thử lại sau ít phút hoặc gọi hotline.');
+        await sendSms(phone, smsText());
+        channel = 'SMS';
+      }
     }
     await db.query(
       `INSERT INTO otp_requests (phone, code_hash, expires_at, ip) VALUES (?, ?, now() + (? || ' minutes')::interval, ?)`,
       [phone, codeHash(phone, code), String(minutes), ip],
     );
     return {
-      sent: true, expiresInSeconds: minutes * 60, resendAfterSeconds: wait, mode: mode(),
+      sent: true, expiresInSeconds: minutes * 60, resendAfterSeconds: wait, mode: mode(), channel,
       // Chế độ chạy thử (chưa có cổng SMS): trả mã để thí sinh/cán bộ thử quy trình. Không dùng khi vận hành thật.
       ...(mode() === 'DEMO' ? { demoCode: code } : {}),
     };
@@ -115,7 +127,7 @@ function createOtpService({ db, configService, logger = console, fetchImpl = (..
   /** Dọn bản ghi cũ (gọi trong việc dọn dữ liệu hằng ngày). */
   const purge = () => db.query("DELETE FROM otp_requests WHERE created_at < now() - interval '7 days'");
 
-  return { send, verify, consume, purge, required, mode };
+  return { send, verify, consume, purge, required, mode, sendSms };
 }
 
 module.exports = { createOtpService };

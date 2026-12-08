@@ -58,7 +58,22 @@
         el('button', { class: 'btn btn--danger', 'data-action': 'cancel' }, 'Hủy lịch'),
         el('button', { class: 'btn', 'data-action': 'print' }, 'In phiếu')) : null,
       el('div', { id: 'reschedule' }),
-      timeline(a));
+      timeline(a),
+      privacyBox(a));
+  }
+
+  /** Quyền xóa dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP). */
+  function privacyBox(a) {
+    if (a.personalDataErased) return el('p', { class: 'note mt-m small' }, '🔒 Thông tin cá nhân (họ tên, SĐT, email, địa chỉ) của lịch hẹn này đã được xóa theo yêu cầu.');
+    if (a.status === 'CHECKED_IN' || a.status === 'COMPLETED') return null;
+    return el('details', { class: 'panel mt-m no-print' },
+      el('summary', {}, 'Xóa thông tin cá nhân của tôi'),
+      el('p', { class: 'small' }, a.status === 'BOOKED'
+        ? 'Lịch hẹn sẽ bị HỦY và họ tên, số điện thoại, email, địa chỉ bạn đã khai bị xóa vĩnh viễn khỏi hệ thống. Không hoàn tác được.'
+        : 'Họ tên, số điện thoại, email, địa chỉ bạn đã khai sẽ bị xóa vĩnh viễn khỏi hệ thống. Không hoàn tác được.'),
+      el('form', { class: 'form', 'data-action': 'erase' },
+        a.hasPhone ? el('label', {}, 'Nhập 4 số cuối điện thoại đã khai', el('input', { name: 'last4', inputmode: 'numeric', pattern: '[0-9]{4}', maxlength: '4', required: true, autocomplete: 'off' })) : null,
+        el('button', { class: 'btn btn--danger', type: 'submit' }, a.status === 'BOOKED' ? 'Hủy lịch và xóa thông tin' : 'Xóa thông tin')));
   }
 
   async function lookup(raw, { scroll = true } = {}) {
@@ -97,6 +112,13 @@
     async cancel() {
       if (!(await confirmDialog(`Hủy lịch hẹn ${current.code}? Chỗ của bạn sẽ được nhường cho người khác.`, { okText: 'Hủy lịch', danger: true }))) return;
       try { render(await apiClient.post(`/api/appointments/${current.code}/cancel`)); toast('Đã hủy lịch', 'ok'); } catch (e) { toast(e.message, 'error'); }
+    },
+    async erase(form) {
+      if (!(await confirmDialog('Xóa vĩnh viễn thông tin cá nhân của lịch hẹn này?', { okText: 'Xóa', danger: true }))) return;
+      try {
+        const r = await apiClient.post(`/api/appointments/${current.code}/erase`, { phoneLast4: form.last4 ? form.last4.value.trim() : '' });
+        render(r.appointment); toast('Đã xóa thông tin cá nhân', 'ok');
+      } catch (e) { toast(e.message, 'error'); }
     },
     async reschedule() {
       const { days } = await apiClient.get('/api/appointments/slots');

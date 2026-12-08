@@ -237,8 +237,8 @@ test('lời nhắc hệ thống: quy tắc chống bịa đứng trước hướ
 });
 
 test('mật khẩu: độ dài tối thiểu theo cấu hình', () => {
-  assert.doesNotThrow(() => assertStrongPassword('TuyenSinh26', 'admin'));
-  assert.throws(() => assertStrongPassword('TuyenSinh26', 'admin', 14), /ít nhất 14 ký tự/);
+  assert.doesNotThrow(() => assertStrongPassword('HoSoNhapHoc26', 'admin'));
+  assert.throws(() => assertStrongPassword('HoSoNhapHoc26', 'admin', 14), /ít nhất 14 ký tự/);
 });
 
 // ---------- Nâng cấp 17/11/2026: phân quyền, bảng ngành, trả lời thẳng, tra cứu Internet ----------

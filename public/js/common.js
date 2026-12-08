@@ -122,7 +122,7 @@
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
     const nav = el('nav', { class: 'nav', id: 'site-nav', 'aria-label': 'Điều hướng chính' },
       NAV.map(([href, label]) => el('a', { href, 'aria-current': here === href || (href !== '/' && here.startsWith(href.replace('.html', ''))) ? 'page' : null }, label)));
-    const topbar = el('div', { class: 'topbar' }, el('div', { class: 'wrap' },
+    const topbar = el('div', { class: 'topbar', role: 'region', 'aria-label': 'Liên hệ nhanh' }, el('div', { class: 'wrap' },
       el('span', {}, 'Hotline tuyển sinh: ', el('a', { href: 'tel:0981670588', id: 'topbar-hotline' }, '0981 670 588')),
       el('span', {}, 'Email: ', el('a', { href: 'mailto:tuyensinh@hht.edu.vn', id: 'topbar-email' }, 'tuyensinh@hht.edu.vn')),
       el('span', { class: 'topbar-right' }, el('a', { href: '/hen.html' }, 'Tra cứu lịch hẹn'), el('a', { href: 'https://hht.edu.vn', target: '_blank', rel: 'noopener' }, 'Website trường'))));

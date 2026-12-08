@@ -6,13 +6,15 @@
  *      -> không còn phải tăng tay "?v=20261205a", và không bao giờ có trang nào kẹt CSS/JS cũ.
  *   3. Cache đúng mức: HTML luôn hỏi lại máy chủ (no-cache); CSS/JS gọi đúng mã băm được trình duyệt
  *      giữ 1 năm (immutable); gọi sai/không có mã băm thì no-cache để không bao giờ dùng nhầm bản cũ.
- * Nén gzip/brotli do middleware compression lo (chạy trước middleware này).
+ * Nén: tệp tĩnh được nén sẵn brotli/gzip 1 lần và giữ trong bộ nhớ (middleware compression thấy Content-Encoding thì bỏ qua);
+ * phản hồi API vẫn do middleware compression nén.
  * Môi trường dev: kiểm tra mtime mỗi lần gọi để sửa file là thấy ngay; production: đọc 1 lần rồi giữ.
  * Tệp khác (ảnh, phông, sw.js, manifest) để express.static phục vụ như cũ.
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 let esbuild = null;
 try { esbuild = require('esbuild'); } catch { /* không có esbuild: phục vụ bản gốc, không nén gọn */ }
@@ -53,6 +55,21 @@ function createStaticAssets(publicDir, { production = false, minify = true, logg
       logger.warn?.(`[static] không nén gọn được ${path.relative(root, abs)}: ${err.message}`);
       return src;
     }
+  }
+
+  function pickEncoding(accept = '') {
+    const a = String(accept);
+    if (/\bbr\b/.test(a) && !/\bbr;q=0(\.0*)?\b/.test(a)) return 'br';
+    if (/\bgzip\b/.test(a) && !/\bgzip;q=0(\.0*)?\b/.test(a)) return 'gzip';
+    return null;
+  }
+  function compressed(entry, enc) {
+    if (!entry[enc]) {
+      entry[enc] = enc === 'br'
+        ? zlib.brotliCompressSync(entry.body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: production ? 11 : 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: entry.body.length } })
+        : zlib.gzipSync(entry.body, { level: production ? 9 : 6 });
+    }
+    return entry[enc];
   }
 
   /** Lấy bản đã xử lý của 1 file; null nếu không tồn tại. */
@@ -113,8 +130,19 @@ function createStaticAssets(publicDir, { production = false, minify = true, logg
       res.statusCode = 304;
       return res.end();
     }
-    res.setHeader('Content-Length', entry.body.length);
-    return req.method === 'HEAD' ? res.end() : res.end(entry.body);
+    // Nén sẵn 1 lần rồi giữ trong bộ nhớ (brotli/gzip mức cao nhất) thay vì nén lại ở mỗi lượt tải:
+    // thử tải 500 người cho thấy nén lúc chạy chiếm ~9% CPU máy chủ.
+    let body = entry.body;
+    res.setHeader('Vary', 'Accept-Encoding');
+    if (body.length >= 1024) {
+      const enc = pickEncoding(req.headers['accept-encoding']);
+      if (enc) {
+        body = compressed(entry, enc);
+        res.setHeader('Content-Encoding', enc);
+      }
+    }
+    res.setHeader('Content-Length', body.length);
+    return req.method === 'HEAD' ? res.end() : res.end(body);
   }
 
   return { middleware, warmUp, hashOf };

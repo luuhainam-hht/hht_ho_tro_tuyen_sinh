@@ -99,6 +99,11 @@ module.exports = Object.freeze({
   ALERT_WEBHOOK_URL: process.env.ALERT_WEBHOOK_URL || '',
   ALERT_TELEGRAM_BOT_TOKEN: process.env.ALERT_TELEGRAM_BOT_TOKEN || '',
   ALERT_TELEGRAM_CHAT_ID: process.env.ALERT_TELEGRAM_CHAT_ID || '',
+  // Gửi mã OTP qua Zalo (tin mẫu ZNS/ZBS của Zalo OA): ứng dụng trên developers.zalo.me liên kết với OA của Trường
+  ZALO_APP_ID: process.env.ZALO_APP_ID || '',
+  ZALO_APP_SECRET: process.env.ZALO_APP_SECRET || '',
+  ZALO_REFRESH_TOKEN: process.env.ZALO_REFRESH_TOKEN || '', // chỉ dùng lần đầu; sau đó mã mới được lưu (mã hóa) trong CSDL
+  ZALO_ZNS_TEMPLATE_ID: process.env.ZALO_ZNS_TEMPLATE_ID || '',
   ALERT_REPEAT_MINUTES: int('ALERT_REPEAT_MINUTES', 60),
   assertProductionSecrets,
   productionSecretProblems,

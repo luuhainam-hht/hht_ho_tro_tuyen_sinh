@@ -17,6 +17,7 @@
   const ENUMS = {
     AI_TONE: { THAN_THIEN: 'Thân thiện, gần gũi', TRANG_TRONG: 'Lịch sự, trang trọng', NGAN_GON: 'Ngắn gọn, đi thẳng vào ý' },
     TWO_FACTOR_REQUIRED: { NONE: 'Không bắt buộc (ai muốn thì tự liên kết)', SUPER_ADMIN: 'Quản trị hệ thống', MANAGERS: 'Quản trị, Lãnh đạo, Phòng Tuyển sinh', ALL: 'Mọi cán bộ' },
+    OTP_MODE: { DEMO: 'Chạy thử – mã hiện trên màn hình', SMS: 'Tin nhắn SMS', ZALO: 'Tin Zalo (OA của Trường)', ZALO_SMS: 'Zalo trước, lỗi thì gửi SMS' },
     NOTIFY_LOGINS: { ALL: 'Mọi cán bộ', ADMIN: 'Chỉ Quản trị và Lãnh đạo', OFF: 'Không liệt kê' },
     ...Object.fromEntries(['AI_PROVIDER_CHAT', 'AI_PROVIDER_RECOMMEND', 'AI_PROVIDER_ANALYTICS'].map((k) => [k, {
       BALANCE: 'Chia đều Groq + Gemini + Mindtek (giảm tải cho nhau)', GROQ: 'Groq (lỗi thì chuyển bên khác)', GEMINI: 'Gemini (lỗi thì chuyển bên khác)', MINDTEK: 'Mindtek (lỗi thì chuyển bên khác)', AUTO: 'Tự động (Groq → Gemini → Mindtek)',

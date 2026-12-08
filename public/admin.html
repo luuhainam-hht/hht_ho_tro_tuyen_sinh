@@ -11,7 +11,8 @@
   <link rel="stylesheet" href="/css/app.css?v=20261207a">
 </head>
 <body data-no-chat>
-  <div id="login" class="login-box hidden">
+  <div id="login" class="login-box hidden" role="main">
+    <h1 class="visually-hidden">Đăng nhập trang quản trị tuyển sinh</h1>
     <div class="panel">
       <div class="brand mb-m"><img class="brand-logo brand-logo--full" src="/img/logo-hht-full.png" alt="HHT – Trường Cao đẳng Công nghệ cao Hà Nội" width="432" height="64"></div>
       <p class="small muted">Trang quản trị tuyển sinh – dành cho cán bộ Nhà trường</p>
@@ -23,7 +24,7 @@
       </form>
     </div>
   </div>
-  <div id="twofa-login" class="login-box hidden">
+  <div id="twofa-login" class="login-box hidden" role="main">
     <div class="panel">
       <h1>Xác nhận qua Telegram</h1>
       <p class="small" id="tg-login-hint">Đã gửi mã 6 số vào Telegram của bạn. Bấm <strong>"✅ Đúng là tôi"</strong> trong Telegram (trang tự vào), hoặc nhập mã bên dưới.</p>
@@ -36,10 +37,10 @@
       </form>
     </div>
   </div>
-  <div id="twofa-setup" class="login-box login-box--wide hidden">
+  <div id="twofa-setup" class="login-box login-box--wide hidden" role="main">
     <div class="panel" id="twofa-setup-body"></div>
   </div>
-  <div id="change-password" class="login-box hidden">
+  <div id="change-password" class="login-box hidden" role="main">
     <div class="panel">
       <h1>Đổi mật khẩu</h1>
       <p class="small muted" id="cp-hint">Tài khoản mới hoặc vừa được đặt lại mật khẩu cần đổi mật khẩu trước khi sử dụng.</p>

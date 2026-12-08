@@ -17,7 +17,7 @@ function createTelegramBot({ env, logger = console, fetchImpl = globalThis.fetch
   let username = null;
   let offset = 0;
   let running = false;
-  let handlers = { onStart: null, onCallback: null };
+  let handlers = { onStart: null, onCallback: null, onCommand: null };
   let conflictLogged = false;
 
   async function call(method, body = {}, { timeoutMs = 10_000 } = {}) {
@@ -59,6 +59,17 @@ function createTelegramBot({ env, logger = console, fetchImpl = globalThis.fetch
       // Gõ /chatid (hoặc /id) trong nhóm hay chat riêng -> trả lời chat id
       if (u.message?.text && /^\/(chatid|id)(@\w+)?\s*$/i.test(u.message.text.trim())) {
         await sendMessage(u.message.chat.id, chatIdText(u.message.chat));
+        return;
+      }
+      // Lệnh điều hành (/tinhtrang, /thongke, /cho, /phien, /dangxuat, /lenh): quyền do onCommand quyết định
+      const cm = u.message?.text && /^\/([a-z_]{2,20})(?:@(\w+))?(?:\s+(.*))?$/is.exec(u.message.text.trim());
+      if (cm && cm[1].toLowerCase() !== 'start' && handlers.onCommand) {
+        const mine = await botUsername().catch(() => null);
+        if (cm[2] && mine && cm[2].toLowerCase() !== mine.toLowerCase()) return; // lệnh gửi cho bot khác trong nhóm
+        const reply = await handlers.onCommand({
+          cmd: cm[1].toLowerCase(), args: (cm[3] || '').trim(), chatId: u.message.chat.id, chatType: u.message.chat.type, fromId: u.message.from?.id,
+        });
+        if (reply) await sendMessage(u.message.chat.id, reply);
         return;
       }
       if (u.message?.text && u.message.chat?.type === 'private') {
@@ -105,6 +116,13 @@ function createTelegramBot({ env, logger = console, fetchImpl = globalThis.fetch
     const wanted = env.TELEGRAM_POLLING === 'true' || (env.TELEGRAM_POLLING !== 'false' && env.NODE_ENV === 'production');
     if (!enabled || !wanted || running) return false;
     running = true;
+    // Menu lệnh hiện khi gõ "/" trong Telegram (không bắt buộc; lỗi thì bỏ qua)
+    call('setMyCommands', { commands: [
+      { command: 'tinhtrang', description: 'Tình trạng hệ thống' }, { command: 'thongke', description: 'Số liệu hôm nay' },
+      { command: 'cho', description: 'Câu hỏi đang chờ cán bộ' }, { command: 'phien', description: 'Phiên đăng nhập của tôi' },
+      { command: 'dangxuat', description: 'Đăng xuất mọi nơi (khẩn cấp)' }, { command: 'chatid', description: 'Xem chat id' },
+      { command: 'lenh', description: 'Danh sách lệnh' },
+    ] }).catch(() => null);
     loop();
     logger.info?.('[telegram] đang nhận tin của bot (liên kết tài khoản, xác nhận đăng nhập)');
     return true;
