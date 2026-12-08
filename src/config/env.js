@@ -70,7 +70,7 @@ module.exports = Object.freeze({
   PORT: int('PORT', 3000),
   DATABASE_URL: process.env.DATABASE_URL || '',
   DATABASE_SSL: process.env.DATABASE_SSL === 'true' || /neon\.tech|sslmode=require/.test(process.env.DATABASE_URL || ''),
-  DB_POOL_MAX: int('DB_POOL_MAX', 10),
+  DB_POOL_MAX: int('DB_POOL_MAX', 20), // Neon: dùng host "-pooler" thì kết nối không giới hạn chặt; 20 đủ cho mùa cao điểm
   INSTANCE_ID: process.env.INSTANCE_ID || `${process.pid}-${crypto.randomBytes(4).toString('hex')}`,
   TRUST_PROXY: int('TRUST_PROXY', 1),
   RATE_LIMIT_ENABLED: process.env.RATE_LIMIT_ENABLED !== 'false',

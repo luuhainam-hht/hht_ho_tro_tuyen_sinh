@@ -23,17 +23,34 @@ function createPgBus({ db, connectionString = env.DATABASE_URL, instanceId = env
   let reconnectAttempt = 0;
   let reconnectTimer = null;
 
-  async function publish(type, payload) {
-    try {
-      let message = JSON.stringify({ instanceId, type, payload });
-      if (Buffer.byteLength(message) > PG_NOTIFY_MAX_BYTES) {
-        // Quá lớn: chỉ báo "có thay đổi", client tự gọi API lấy dữ liệu mới.
-        message = JSON.stringify({ instanceId, type, payload: { truncated: true, id: payload?.id ?? null } });
+  // Gom sự kiện phát trong cùng ~20 ms thành MỘT câu lệnh (tối đa 25 NOTIFY): lúc đông người hỏi, mỗi câu hỏi
+  // sinh 1 sự kiện – trước đây mỗi sự kiện chiếm 1 kết nối CSDL + 1 lượt đi–về (thử tải 200 người: kết nối là nút cổ chai).
+  let queue = [];
+  let flushTimer = null;
+  let flushWaiters = [];
+  async function flush() {
+    flushTimer = null;
+    const batch = queue; const waiters = flushWaiters;
+    queue = []; flushWaiters = [];
+    for (let i = 0; i < batch.length; i += 25) {
+      const part = batch.slice(i, i + 25);
+      try {
+        await db.query(`SELECT ${part.map(() => 'pg_notify(?, ?)').join(', ')}`, part.flatMap((m) => [PG_BUS_CHANNEL, m]));
+      } catch (err) {
+        logger.warn('[pgBus] không phát được sự kiện:', err.message);
       }
-      await db.query('SELECT pg_notify(?, ?)', [PG_BUS_CHANNEL, message]);
-    } catch (err) {
-      logger.warn('[pgBus] không phát được sự kiện:', err.message);
     }
+    waiters.forEach((w) => w());
+  }
+  function publish(type, payload) {
+    let message = JSON.stringify({ instanceId, type, payload });
+    if (Buffer.byteLength(message) > PG_NOTIFY_MAX_BYTES) {
+      // Quá lớn: chỉ báo "có thay đổi", client tự gọi API lấy dữ liệu mới.
+      message = JSON.stringify({ instanceId, type, payload: { truncated: true, id: payload?.id ?? null } });
+    }
+    queue.push(message);
+    if (!flushTimer) { flushTimer = setTimeout(flush, 20); flushTimer.unref?.(); }
+    return new Promise((resolve) => { flushWaiters.push(resolve); });
   }
 
   function scheduleReconnect() {
@@ -94,6 +111,7 @@ function createPgBus({ db, connectionString = env.DATABASE_URL, instanceId = env
     },
     async stop() {
       stopped = true;
+      if (flushTimer) { clearTimeout(flushTimer); await flush(); } // phát nốt sự kiện đang gom trước khi tắt
       clearTimeout(reconnectTimer);
       if (listener) await listener.end().catch(() => {});
       listener = null;
