@@ -333,6 +333,17 @@ git rm -r --cached -q data >nul 2>&1
 git rm -r --cached -q node_modules >nul 2>&1
 echo  Chay kiem tra cu phap truoc khi day...
 for /r src %%f in (*.js) do node --check "%%f" >nul 2>&1 || (echo  [LOI] Loi cu phap: %%f & exit /b 1)
+REM Bien moi truong Render: lay tu .env.render (chi tren may, khong len GitHub) - them/sua, khong xoa.
+set "ENV_CHANGED="
+if exist ".env.render" (
+  echo  Cap nhat bien moi truong tren Render tu .env.render...
+  node scripts\sync-render-env.js --neu-co
+  if errorlevel 10 (
+    set "ENV_CHANGED=1"
+  ) else if errorlevel 1 (
+    echo  [!!] Chua cap nhat duoc bien moi truong Render ^(xem loi o tren^) - van tiep tuc day ma.
+  )
+)
 git add -A
 if errorlevel 1 (
   echo  [LOI] git add that bai - xem thong bao o tren.
@@ -352,6 +363,11 @@ if errorlevel 1 (
   echo  Khong co thay doi moi de commit.
 )
 git branch -M %BRANCH%
+REM So commit chua co tren GitHub (0 = khong co ma moi -> Render se khong tu trien khai lai)
+set "AHEAD=1"
+git fetch origin >nul 2>&1
+git rev-parse --verify -q origin/%BRANCH% >nul 2>&1
+if not errorlevel 1 for /f %%c in ('git rev-list --count origin/%BRANCH%..HEAD') do set "AHEAD=%%c"
 echo  Lay thay doi tren GitHub (neu co)...
 git fetch origin >nul 2>&1
 git rev-parse --verify -q origin/%BRANCH% >nul 2>&1
@@ -377,6 +393,8 @@ if errorlevel 1 (
   exit /b 1
 )
 echo  [OK] Da day len %REPO_URL%
+REM Chi doi bien moi truong ma khong co ma moi: yeu cau Render trien khai lai de ap dung.
+if defined ENV_CHANGED if "!AHEAD!"=="0" node scripts\sync-render-env.js --deploy
 exit /b 0
 
 :end

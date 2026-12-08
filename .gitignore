@@ -11,3 +11,6 @@ test/eval/ket-qua-*.md
 
 # Ket qua chay thu canh bao
 test-alert-ketqua.txt
+
+# Bien moi truong cho Render (chua khoa bi mat) - khong dua len GitHub
+.env.render

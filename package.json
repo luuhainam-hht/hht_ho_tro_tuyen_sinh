@@ -16,7 +16,10 @@
     "doctor": "node scripts/doctor.js",
     "setup": "node scripts/setup-env.js",
     "check:uptime": "node scripts/uptime-check.js",
-    "load": "node scripts/load-test.js"
+    "load": "node scripts/load-test.js",
+    "render:tao": "node scripts/sync-render-env.js --tao",
+    "render:xem": "node scripts/sync-render-env.js --dry-run",
+    "render:env": "node scripts/sync-render-env.js"
   },
   "license": "UNLICENSED",
   "dependencies": {

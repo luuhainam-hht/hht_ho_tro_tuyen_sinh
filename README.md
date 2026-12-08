@@ -64,7 +64,7 @@ npm start                   # tự tạo bảng, nạp dữ liệu tuyển sinh,
 - **Chưa có khóa AI (`GEMINI_API_KEYS` / `GROQ_API_KEYS` hoặc thêm ở Admin › Cài đặt AI):** trợ lý vẫn trả lời đầy đủ bằng FAQ đã duyệt và trích nguyên văn văn bản, chỉ không dùng LLM.
 - **Chạy thật (`NODE_ENV=production`):** bắt buộc đặt `VISITOR_HASH_SECRET` (không để giá trị mẫu), nếu không máy chủ dừng ngay khi khởi động. Đã có khóa API lưu trong CSDL thì giữ nguyên giá trị cũ.
 - **Docker trên VPS:** `docker compose up -d --build` dựng 4 dịch vụ db (PostgreSQL), app, caddy (HTTPS tự động) và backup (pg_dump hằng ngày).
-- **Render + Neon:** dùng `render.yaml`.
+- **Render + Neon:** dùng `render.yaml`. **Biến môi trường tự cập nhật khi đẩy mã:** chạy `node scripts/sync-render-env.js --tao` để tạo `.env.render` từ mẫu `docs/render-env-mau.txt` (tệp chỉ nằm trên máy, không lên GitHub), điền `RENDER_API_KEY`, `RENDER_SERVICE_ID` và các biến cho web thật. Mỗi lần `hht-tuyen-sinh.bat push`, công cụ `scripts/sync-render-env.js` so sánh và thêm/sửa biến trên Render trước khi đẩy mã (không xóa biến nào; chặn `DATABASE_URL` trỏ máy cá nhân, `NODE_ENV` khác production, đổi chìa khóa mã hóa). Chỉ đổi biến mà không có mã mới thì tự yêu cầu Render triển khai lại. Xem trước: `npm run render:xem`; tạo tệp: `npm run render:tao`.
 - **Nhúng vào website trường:** thêm `<script src="https://<tên-miền-hệ-thống>/widget.js" async></script>` vào trang, rồi thêm tên miền website vào tham số `ALLOWED_EMBED_ORIGINS` trong Admin.
 
 ## Dữ liệu

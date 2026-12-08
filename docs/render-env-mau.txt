@@ -1,0 +1,30 @@
+# Mẫu biến môi trường cho web thật trên Render. Tạo .env.render từ mẫu này bằng lệnh:  node scripts/sync-render-env.js --tao
+# (.env.render chỉ nằm trên máy, KHÔNG đưa lên GitHub – đã có trong .gitignore) rồi điền giá trị. Mỗi lần chạy "hht-tuyen-sinh.bat push", các biến dưới đây được tự cập nhật lên Render trước khi đẩy mã.
+# Chỉ THÊM/SỬA, không bao giờ xóa biến trên Render. Dòng để trống giá trị = không đụng tới biến đó.
+
+# --- Khóa để công cụ đồng bộ gọi Render (không gửi lên Render) ---
+# Render › Account Settings › API Keys › Create API Key
+RENDER_API_KEY=
+# Lấy trong địa chỉ trang dịch vụ: https://dashboard.render.com/web/srv-xxxxxxxx
+RENDER_SERVICE_ID=
+
+# --- Biến của web ---
+PUBLIC_BASE_URL=
+ALERT_TELEGRAM_BOT_TOKEN=
+# Nhiều nơi nhận: cá nhân + nhóm, cách nhau dấu phẩy
+ALERT_TELEGRAM_CHAT_ID=
+GEMINI_API_KEYS=
+GROQ_API_KEYS=
+# Để trống = giữ nguyên giá trị đang có trên Render (nên để trống: DATABASE_URL Neon đã đặt sẵn)
+DATABASE_URL=
+ADMIN_INITIAL_PASSWORD=
+DB_POOL_MAX=20
+
+# Khi có Zalo OA / cổng SMS (docs/GUI-MA-QUA-ZALO.md)
+ZALO_APP_ID=
+ZALO_APP_SECRET=
+SMS_API_KEY=
+SMS_SECRET_KEY=
+SMS_BRANDNAME=
+
+# KHÔNG điền VISITOR_HASH_SECRET / SECRET_ENCRYPTION_KEY: đổi chìa khóa mã hóa làm hỏng khóa AI đã lưu (công cụ sẽ chặn).
