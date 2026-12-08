@@ -101,7 +101,9 @@ async function listRemote(key, sid) {
   }
   const local = parseEnv(fs.readFileSync(FILE, 'utf8'));
   const key = local.RENDER_API_KEY || process.env.RENDER_API_KEY;
-  const sid = local.RENDER_SERVICE_ID || process.env.RENDER_SERVICE_ID;
+  // Nhận cả khi dán nguyên địa chỉ trang (https://dashboard.render.com/web/srv-xxxx) – chỉ lấy phần srv-…
+  const sidRaw = String(local.RENDER_SERVICE_ID || process.env.RENDER_SERVICE_ID || '');
+  const sid = (/(srv-[a-z0-9]+)/i.exec(sidRaw) || [])[1] || sidRaw;
   if (!key || !sid) {
     console.error('[Render] Thiếu RENDER_API_KEY hoặc RENDER_SERVICE_ID trong .env.render – bỏ qua đồng bộ biến môi trường.');
     process.exit(QUIET_IF_MISSING ? 0 : 2);
