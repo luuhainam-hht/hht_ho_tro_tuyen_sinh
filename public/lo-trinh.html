@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lộ trình học tập – Tuyển sinh HHT</title>
+  <meta name="description" content="Sơ đồ cây lộ trình học tập từ THCS, THPT lên Sơ cấp, Trung cấp, Cao đẳng, liên thông Đại học và việc làm.">
+  <meta name="theme-color" content="#c8102e">
+  <link rel="icon" href="/img/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/img/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/fonts/be-vietnam-pro-vietnamese-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/be-vietnam-pro-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/be-vietnam-pro-vietnamese-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/be-vietnam-pro-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/app.css?v=20261210a">
+</head>
+<body>
+  <div data-layout="header"></div>
+  <main id="main">
+    <section class="page-head"><div class="wrap"><p class="crumbs"><a href="/">Trang chủ</a> / Lộ trình học tập</p>
+      <h1 data-cms="lo-trinh.title">Lộ trình học tập</h1>
+      <p class="lede" data-cms="lo-trinh.lede">Chọn trình độ hiện tại và ngành em quan tâm – sơ đồ cây vẽ từ dưới lên: từ điểm xuất phát, qua các hệ đào tạo, liên thông, tới cơ hội việc làm.</p>
+    </div></section>
+    <section class="section"><div class="wrap">
+      <form class="filters roadmap-filters" data-action="roadmap-filter">
+        <label>Em đang ở trình độ <select name="education">
+          <option value="THCS">Tốt nghiệp lớp 9 (THCS)</option><option value="THPT">Tốt nghiệp lớp 12 (THPT)</option><option value="HIGHER">Đã có bằng TC/CĐ/ĐH</option>
+        </select></label>
+        <label>Ngành quan tâm <select name="major"><option value="">Tất cả ngành (lộ trình chung)</option></select></label>
+      </form>
+      <div id="roadmap" class="roadmap-host" aria-live="polite"><p class="muted">Đang vẽ lộ trình…</p></div>
+    </div></section>
+  </main>
+  <div data-layout="footer"></div>
+  <script src="/js/apiClient.js?v=20261210a"></script>
+  <script src="/js/actionDelegate.js?v=20261210a"></script>
+  <script src="/js/common.js?v=20261210a"></script>
+  <script src="/js/roadmapTree.js?v=20261210a"></script>
+  <script src="/js/pages/roadmap.js?v=20261210a"></script>
+</body>
+</html>

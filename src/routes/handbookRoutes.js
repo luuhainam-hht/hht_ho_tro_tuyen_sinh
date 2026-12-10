@@ -34,6 +34,7 @@ module.exports = function handbookRoutes({ handbookService, contactCardService }
     // URL có ?v=<phiên bản ảnh>: đổi ảnh là đổi URL -> cache dài hạn an toàn.
     sendPhoto(res, p, { cache: String(req.query.v) === String(p.version) ? 'public, max-age=31536000, immutable' : 'public, max-age=300' });
   }));
+  r.get('/roadmap', ah(async (req, res) => res.json(await handbookService.roadmap({ majorCode: v.str(req.query, 'major', { max: 60 }) }))));
   r.get('/fees', ah(async (_req, res) => res.json(await handbookService.commonFees())));
   r.get('/info', ah(async (_req, res) => res.json(await handbookService.info())));
   r.get('/guide', ah(async (_req, res) => res.json({ steps: await handbookService.guideSteps() })));

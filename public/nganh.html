@@ -19,8 +19,8 @@
   <div data-layout="header"></div>
   <main id="main">
     <section class="page-head"><div class="wrap"><p class="crumbs"><a href="/">Trang chủ</a> / Ngành học</p>
-      <h1>Ngành học</h1>
-      <p class="lede">Tra cứu các ngành tuyển sinh năm học 2026–2027 theo hệ đào tạo, khoa và chính sách hỗ trợ học phí.</p>
+      <h1 data-cms="nganh.title">Ngành học</h1>
+      <p class="lede" data-cms="nganh.lede">Tra cứu các ngành tuyển sinh năm học 2026–2027 theo hệ đào tạo, khoa và chính sách hỗ trợ học phí.</p>
     </div></section>
     <section class="section"><div class="wrap">
       <form class="filters" data-action="filter-majors" role="search">
@@ -29,13 +29,14 @@
         <label>Khoa <select name="faculty"><option value="">Tất cả</option></select></label>
         <label>Hỗ trợ học phí <select name="support"><option value="">Không lọc</option><option value="STATE">Nhà nước hỗ trợ</option><option value="ENTERPRISE">Doanh nghiệp hỗ trợ</option></select></label>
       </form>
+      <div class="faculty-tabs" id="faculty-tabs" role="tablist" aria-label="Lọc theo khoa"></div>
       <div class="legend" id="major-legend" aria-label="Chú thích các từ viết tắt"></div>
       <p class="small muted" id="major-count" aria-live="polite"></p>
       <div class="table-wrap"><table class="major-table major-table--split">
         <thead id="major-head"></thead>
         <tbody id="major-rows"></tbody>
       </table></div>
-      <p class="note small mt-m">Mức hỗ trợ học phí từng ngành khác nhau giữa bảng ngành 03/2026 và 08/2026. Hệ thống hiển thị theo bảng mới nhất và cần Trung tâm Tuyển sinh xác nhận trước khi bạn quyết định.</p>
+      <p class="note small mt-m" data-cms="nganh.note">Mức hỗ trợ học phí từng ngành khác nhau giữa bảng ngành 03/2026 và 08/2026. Hệ thống hiển thị theo bảng mới nhất và cần Trung tâm Tuyển sinh xác nhận trước khi bạn quyết định.</p>
     </div></section>
   </main>
   <div data-layout="footer"></div>

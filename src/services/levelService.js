@@ -13,7 +13,7 @@ const CODE_RE = /^[A-Z][A-Z0-9_]{1,29}$/;
 
 const toLevel = (r) => ({
   code: r.code, abbr: r.abbr, shortName: r.short_name, name: r.name, description: r.description || '',
-  educationLevels: r.education_levels || [], orderNo: r.order_no, isActive: r.is_active,
+  educationLevels: r.education_levels || [], orderNo: r.order_no, isActive: r.is_active, nextLevels: r.next_levels || [],
 });
 
 /** Mã hệ tự sinh từ tên viết tắt khi cán bộ không nhập: "Liên thông ĐH" -> "LIEN_THONG_DH". */
@@ -57,6 +57,10 @@ function createLevelService({ db, broadcast = () => {}, logger = console }) {
       if (!Array.isArray(body.educationLevels) || !body.educationLevels.every((e) => EDUCATION_CODES.includes(e))) throw new HttpError(400, 'Trình độ đầu vào không hợp lệ');
       if (!body.educationLevels.length) throw new HttpError(400, 'Chọn ít nhất một trình độ đầu vào được học hệ này');
       out.education_levels = [...new Set(body.educationLevels)];
+    }
+    if (body?.nextLevels !== undefined) {
+      if (!Array.isArray(body.nextLevels) || body.nextLevels.length > 10 || !body.nextLevels.every((x) => typeof x === 'string' && CODE_RE.test(x))) throw new HttpError(400, 'Hệ học tiếp không hợp lệ');
+      out.next_levels = [...new Set(body.nextLevels)];
     }
     if (body?.orderNo !== undefined && body.orderNo !== null && body.orderNo !== '') {
       const n = Number(body.orderNo);

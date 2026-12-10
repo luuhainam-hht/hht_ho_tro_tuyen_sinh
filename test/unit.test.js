@@ -248,7 +248,7 @@ test('phân quyền: Phòng Tuyển sinh và Cán bộ Khoa', () => {
   const { permissionsOf } = require('../src/constants/roles');
   assert.ok(permissionsOf('ADMISSION_OFFICE').includes('ADMISSION_INFO'));
   assert.ok(permissionsOf('ADMISSION_OFFICE').includes('FAQ_APPROVE'));
-  assert.deepEqual(permissionsOf('FACULTY').sort(), ['ADMISSION_INFO', 'AUDIT_VIEW', 'CONTACT_CARD_SELF', 'FAQ_EDIT', 'FEE_MANAGE', 'KB_VIEW', 'MAJOR_DELETE', 'MAJOR_MANAGE']);
+  assert.deepEqual(permissionsOf('FACULTY').sort(), ['ADMISSION_INFO', 'AUDIT_VIEW', 'CONTACT_CARD_SELF', 'FAQ_EDIT', 'FEE_MANAGE', 'KB_VIEW', 'MAJOR_DELETE', 'MAJOR_MANAGE', 'MEDIA_UPLOAD']);
   // Thẻ cán bộ tư vấn: Phòng TS + Quản trị quản lý; mọi cán bộ tự sửa thẻ của mình
   assert.ok(permissionsOf('ADMISSION_OFFICE').includes('CONTACT_CARD_MANAGE'));
   for (const r of ['FACULTY', 'ADVISOR', 'LEADER']) assert.ok(!permissionsOf(r).includes('CONTACT_CARD_MANAGE') && permissionsOf(r).includes('CONTACT_CARD_SELF'), r);

@@ -44,6 +44,7 @@
     ['tuitionNote', 'tuition_note', 'Ghi chú học phí', 'text', 'vd: Miễn 100% giai đoạn TC'],
     ['methods', 'methods', 'Phương thức xét tuyển', 'area', 'vd: Xét học bạ THPT'],
     ['note', 'note', 'Ghi chú khác', 'text'],
+    ['studyContent', 'study_content', 'Nội dung học ở hệ này (tab Tuyển sinh, Lộ trình)', 'area', 'vd: Năm 1 học cơ sở ngành…'],
   ];
 
   /** Lưới nhập: cột = hệ, hàng = chỉ tiêu CS1/2/3, thời gian, học phí, phương thức. Bỏ "Có tuyển" = xóa hệ đó. */
@@ -54,7 +55,7 @@
       const v = byLevel[level]?.[col] ?? '';
       const name = `p_${level}_${field}`;
       const common = { name, 'aria-label': `${label} – ${PROGRAM_LEVELS.find(([k]) => k === level)[1]}`, 'data-level': level };
-      if (type === 'area') return el('textarea', { ...common, rows: '2', maxlength: '500', placeholder: placeholder || '' }, v);
+      if (type === 'area') return el('textarea', { ...common, rows: field === 'studyContent' ? '3' : '2', maxlength: field === 'studyContent' ? '2000' : '500', placeholder: placeholder || '' }, v);
       if (type === 'number') return el('input', { ...common, type: 'number', min: '0', max: '100000', inputmode: 'numeric', value: v });
       if (type === 'money') return el('input', { ...common, type: 'number', min: '0', step: '1000', inputmode: 'numeric', value: v });
       return el('input', { ...common, maxlength: field === 'tuitionNote' ? '300' : '150', placeholder: placeholder || '', value: v });
@@ -86,6 +87,62 @@
       }
       return p;
     });
+  }
+
+  // ---------- Giới thiệu chi tiết ngành + ảnh (trang chi tiết ngành) ----------
+  const TRAINING = { FULLTIME: 'Chính quy tập trung', WORK_STUDY: 'Vừa học vừa làm', SHORT_COURSE: 'Ngắn hạn, chứng chỉ nghề' };
+  const WORK = { WORKSHOP: 'Xưởng, nhà máy, thiết bị', OFFICE: 'Văn phòng, máy tính', PEOPLE: 'Gặp gỡ, phục vụ con người', OUTDOOR: 'Ngoài trời, trang trại', CREATIVE: 'Studio, sáng tạo' };
+  const joinLines = (a) => (Array.isArray(a) ? a.join('\n') : '');
+  let media = { cover: null, gallery: [] };
+
+  function mediaBox() {
+    const box = el('div', { id: 'major-media' });
+    const render = () => box.replaceChildren(
+      el('div', { class: 'btn-row' },
+        el('div', {}, el('span', { class: 'setting-name' }, 'Ảnh đại diện (ảnh bìa)'),
+          media.cover ? el('div', { class: 'thumb-item' }, el('img', { src: media.cover.url, alt: '' }), el('button', { type: 'button', class: 'btn btn--sm btn--ghost', 'data-action': 'media-cover-remove' }, 'Bỏ ảnh bìa'))
+            : el('p', { class: 'hint' }, 'Chưa có ảnh bìa')),
+        el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'media-cover' }, media.cover ? 'Đổi ảnh bìa' : 'Tải ảnh bìa')),
+      el('span', { class: 'setting-name mt-s' }, `Thư viện ảnh (${media.gallery.length}/24) – xưởng, lớp học, sinh viên thực tập…`),
+      el('div', { class: 'thumb-row mt-xs' }, media.gallery.map((g, i) => el('div', { class: 'thumb-item' },
+        el('img', { src: g.url, alt: '' }),
+        el('input', { value: g.caption || '', placeholder: 'Chú thích', maxlength: '200', 'data-gallery-caption': String(i), 'aria-label': 'Chú thích ảnh' }),
+        el('div', { class: 'btn-row' },
+          i > 0 ? el('button', { type: 'button', class: 'btn btn--sm btn--ghost', 'data-action': 'media-left', 'data-index': String(i), title: 'Lên trước' }, '←') : null,
+          el('button', { type: 'button', class: 'btn btn--sm btn--ghost', 'data-action': 'media-remove', 'data-index': String(i) }, 'Xóa'))))),
+      el('button', { type: 'button', class: 'btn btn--sm mt-xs', 'data-action': 'media-add' }, '+ Thêm ảnh'));
+    box.render = render;
+    render();
+    return box;
+  }
+
+  function detailFieldset(d) {
+    media = {
+      cover: d.cover_media_id ? { id: d.cover_media_id, url: `/api/media/${d.cover_media_id}` } : null,
+      gallery: (Array.isArray(d.gallery) ? d.gallery : []).map((g) => ({ id: g.id, url: `/api/media/${g.id}`, caption: g.caption || '' })),
+    };
+    const area = (name, label, value, rows = 3, hint = '') => el('label', {}, label, el('textarea', { name, rows: String(rows), maxlength: name === 'description' || name === 'facilities' ? '3000' : '8000' }, value || ''), hint ? el('span', { class: 'hint' }, hint) : null);
+    const mil = (n) => (n ? String(n / 1e6) : '');
+    return el('fieldset', { class: 'detail-box' }, el('legend', {}, 'Giới thiệu chi tiết ngành (trang chi tiết ngành)'),
+      el('p', { class: 'hint' }, 'Hiện ở các tab Tổng quan, Chương trình học, Hình ảnh của trang chi tiết ngành; trợ lý dùng ngay sau khi lưu. Ô "mỗi dòng một ý": xuống dòng để tách ý.'),
+      area('description', 'Giới thiệu ngành', d.description, 4),
+      el('div', { class: 'form-grid' },
+        area('highlights', 'Điểm nổi bật (mỗi dòng một ý)', joinLines(d.highlights), 4),
+        area('careerPaths', 'Cơ hội việc làm (mỗi dòng một vị trí)', joinLines(d.career_paths), 4)),
+      el('div', { class: 'form-grid' },
+        area('curriculum', 'Chương trình học (mỗi dòng một kỳ/khối, vd "Học kỳ 1: …")', joinLines(d.curriculum), 5),
+        area('skills', 'Kỹ năng đạt được (mỗi dòng một ý)', joinLines(d.skills), 5)),
+      area('facilities', 'Cơ sở vật chất, môi trường học', d.facilities, 2),
+      el('div', { class: 'admin-form-grid-3' },
+        el('label', {}, 'Thu nhập khởi điểm từ (triệu đ/tháng)', el('input', { name: 'salaryMin', type: 'number', min: '0', max: '500', step: '0.5', value: mil(d.salary_min) })),
+        el('label', {}, 'đến (triệu đ/tháng)', el('input', { name: 'salaryMax', type: 'number', min: '0', max: '500', step: '0.5', value: mil(d.salary_max) })),
+        el('div', {}, el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'jobPlacement', checked: Boolean(d.job_placement) }), 'Doanh nghiệp tuyển dụng ngay sau tốt nghiệp'),
+          el('input', { name: 'placementNote', value: d.placement_note || '', maxlength: '500', placeholder: 'vd: giới thiệu việc làm tại Toyota, Samsung…', 'aria-label': 'Ghi chú tuyển dụng' }))),
+      el('div', { class: 'form-grid' },
+        el('fieldset', {}, el('legend', {}, 'Hình thức đào tạo'), el('div', { class: 'btn-row' }, Object.entries(TRAINING).map(([k, v]) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'trainingForms', value: k, checked: (d.training_forms || ['FULLTIME']).includes(k) }), v)))),
+        el('fieldset', {}, el('legend', {}, 'Môi trường làm việc (dùng cho khảo sát gợi ý ngành)'), el('div', { class: 'btn-row' }, Object.entries(WORK).map(([k, v]) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'workStyles', value: k, checked: (d.work_styles || []).includes(k) }), v))))),
+      el('fieldset', {}, el('legend', {}, 'Hình ảnh'), mediaBox()),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'profileIsSample', checked: d.profile_is_sample === true }), 'Hiện ghi chú "mô tả mang tính tham khảo, đang hoàn thiện" (bỏ chọn khi nội dung đã chính thức)'));
   }
 
   function majorEditor(m = null) {
@@ -126,7 +183,7 @@
           el('label', {}, 'Báo vàng khi còn ≤ (suất)', el('input', { name: 'quotaWarnAt', type: 'number', min: '0', max: '100000', value: d.quota_warn_at ?? '', placeholder: 'Để trống = theo cài đặt chung' }))),
         d.quota_status && d.quota_status.status !== 'NONE' ? el('p', { class: 'small mb-0' }, quotaBadge(d.quota_status), ` Đã nhận ${d.quota_status.used}/${d.quota_status.limit} hồ sơ.`) : null),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'recommendPriority', checked: Boolean(d.recommend_priority) }), 'Ưu tiên khi gợi ý ngành cho thí sinh (ngành cần tuyển nhiều)'),
-      el('label', {}, 'Mô tả ngành', el('textarea', { name: 'description', rows: '3', maxlength: '3000' }, d.description || '')),
+      detailFieldset(d),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'isActive', checked: d.is_active !== false }), 'Hiển thị trên trang Ngành học'),
       el('label', {}, 'Ghi chú nội bộ (không hiện cho thí sinh)', el('input', { name: 'internalNote', value: d.internal_note || '', maxlength: '1000' })),
       el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary', type: 'submit' }, creating ? 'Thêm ngành' : 'Lưu'), el('button', { class: 'btn btn--ghost', type: 'button', 'data-action': 'catalog-cancel' }, 'Hủy'),
@@ -210,7 +267,13 @@
     const fd = new FormData(f);
     const quotaOn = fd.get('quotaOn') === 'on';
     const body = {
-      name: fd.get('name'), description: fd.get('description') || undefined, internalNote: fd.get('internalNote') || undefined,
+      name: fd.get('name'), description: fd.get('description') || '', internalNote: fd.get('internalNote') || undefined,
+      highlights: fd.get('highlights') || '', careerPaths: fd.get('careerPaths') || '', curriculum: fd.get('curriculum') || '', skills: fd.get('skills') || '',
+      facilities: fd.get('facilities') || '', placementNote: fd.get('placementNote') || '', jobPlacement: fd.get('jobPlacement') === 'on',
+      salaryMin: fd.get('salaryMin') === '' ? '' : Math.round(Number(fd.get('salaryMin')) * 1e6), salaryMax: fd.get('salaryMax') === '' ? '' : Math.round(Number(fd.get('salaryMax')) * 1e6),
+      trainingForms: fd.getAll('trainingForms'), workStyles: fd.getAll('workStyles'), profileIsSample: fd.get('profileIsSample') === 'on',
+      coverMediaId: media.cover ? media.cover.id : null,
+      gallery: media.gallery.map((g, i) => ({ id: g.id, caption: (f.querySelector(`[data-gallery-caption="${i}"]`)?.value || '').trim() })),
       programs: programsFromForm(f), stateSupport: fd.get('stateSupport'), enterpriseSupport: fd.get('enterpriseSupport'),
       supportNeedsVerify: fd.get('supportNeedsVerify') === 'on', isActive: fd.get('isActive') === 'on',
       supportMode: fd.get('supportMode') || 'BY_TUITION', supportCustom: fd.get('supportCustom') || '',
@@ -252,6 +315,9 @@
         el('label', {}, 'Thứ tự cột', el('input', { name: 'orderNo', type: 'number', min: '0', max: '1000', value: d.orderNo ?? '' }))),
       el('fieldset', {}, el('legend', {}, 'Trình độ đầu vào được học hệ này (dùng cho Gợi ý ngành)'),
         el('div', { class: 'btn-row' }, Object.entries(EDU).map(([k, v]) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'educationLevels', value: k, checked: d.educationLevels.includes(k) }), v)))),
+      el('fieldset', {}, el('legend', {}, 'Học tiếp lên hệ nào (vẽ sơ đồ cây Lộ trình học tập)'),
+        el('div', { class: 'btn-row' }, (levelData?.levels || []).filter((x) => !l || x.code !== l.code).map((x) => el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'nextLevels', value: x.code, checked: (d.nextLevels || []).includes(x.code) }), x.shortName))),
+        el('span', { class: 'hint' }, 'Ví dụ: Sơ cấp → Trung cấp; Trung cấp → Cao đẳng. Để trống nếu hệ này là bậc cuối (Cao đẳng nối tiếp "Liên thông Đại học").')),
       el('label', {}, 'Giới thiệu hệ (trợ lý dùng để giải thích)', el('textarea', { name: 'description', rows: '3', maxlength: '2000' }, d.description || '')),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'isActive', checked: d.isActive !== false }), 'Đang tuyển (bỏ chọn để tạm ẩn khỏi trang tuyển sinh)'),
       el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary', type: 'submit' }, l ? 'Lưu' : 'Thêm hệ'), el('button', { class: 'btn btn--ghost', type: 'button', 'data-action': 'catalog-cancel' }, 'Hủy')));
@@ -267,7 +333,8 @@
         el('td', {}, String(l.orderNo)),
         el('td', {}, el('strong', {}, l.abbr), el('div', { class: 'tiny muted' }, l.code)),
         el('td', {}, el('strong', {}, l.shortName), el('div', { class: 'small muted' }, l.name), l.description ? el('div', { class: 'tiny muted' }, l.description.slice(0, 140)) : null),
-        el('td', { class: 'small' }, l.educationLevels.map((e) => EDU[e]?.split(' (')[0] || e).join(', ')),
+        el('td', { class: 'small' }, l.educationLevels.map((e) => EDU[e]?.split(' (')[0] || e).join(', '),
+          l.nextLevels?.length ? el('div', { class: 'tiny muted' }, `Học tiếp: ${l.nextLevels.map((c) => levelData.levels.find((x) => x.code === c)?.shortName || c).join(', ')}`) : null),
         el('td', {}, String(usage[l.code] || 0)),
         el('td', {}, el('span', { class: `badge ${l.isActive ? 'badge--go' : ''}` }, l.isActive ? 'Đang tuyển' : 'Tạm ẩn')),
         el('td', {}, canManage ? el('div', { class: 'btn-row nowrap' },
@@ -539,12 +606,32 @@
       toast(`Đã lưu ${changed.length} thay đổi`, 'ok');
     },
     'catalog-cancel': () => editorBox()?.replaceChildren(),
+    async 'media-cover'() {
+      const [file] = await admin.pickFiles();
+      if (!file) return;
+      try { toast('Đang tải ảnh…'); const r = await admin.uploadImage(file, { purpose: 'MAJOR' }); media.cover = { id: r.id, url: r.url }; $('#major-media').render(); toast('Đã tải ảnh – bấm Lưu để áp dụng', 'ok'); } catch (e) { toast(e.message, 'error'); }
+    },
+    'media-cover-remove'() { media.cover = null; $('#major-media').render(); },
+    async 'media-add'() {
+      const files = await admin.pickFiles({ multiple: true });
+      const keep = () => $$('[data-gallery-caption]').forEach((i) => { media.gallery[Number(i.dataset.galleryCaption)].caption = i.value; });
+      keep();
+      for (const file of files.slice(0, 24 - media.gallery.length)) {
+        try { toast(`Đang tải ${file.name}…`); const r = await admin.uploadImage(file, { purpose: 'MAJOR' }); media.gallery.push({ id: r.id, url: r.url, caption: '' }); $('#major-media').render(); } catch (e) { toast(e.message, 'error'); }
+      }
+      if (files.length) toast('Đã thêm ảnh – nhập chú thích rồi bấm Lưu', 'ok');
+    },
+    'media-remove'(b) { $$('[data-gallery-caption]').forEach((i) => { media.gallery[Number(i.dataset.galleryCaption)].caption = i.value; }); media.gallery.splice(Number(b.dataset.index), 1); $('#major-media').render(); },
+    'media-left'(b) {
+      $$('[data-gallery-caption]').forEach((i) => { media.gallery[Number(i.dataset.galleryCaption)].caption = i.value; });
+      const i = Number(b.dataset.index); [media.gallery[i - 1], media.gallery[i]] = [media.gallery[i], media.gallery[i - 1]]; $('#major-media').render();
+    },
     'level-new': () => showEditor(levelEditor()),
     'level-edit': (b) => showEditor(levelEditor(levelData.levels.find((l) => l.code === b.dataset.code))),
     async 'level-save'(f) {
       const fd = new FormData(f);
       const body = { abbr: fd.get('abbr'), shortName: fd.get('shortName'), name: fd.get('name'), description: fd.get('description') || '',
-        educationLevels: fd.getAll('educationLevels'), isActive: fd.get('isActive') === 'on', orderNo: fd.get('orderNo') === '' ? undefined : Number(fd.get('orderNo')) };
+        educationLevels: fd.getAll('educationLevels'), nextLevels: fd.getAll('nextLevels'), isActive: fd.get('isActive') === 'on', orderNo: fd.get('orderNo') === '' ? undefined : Number(fd.get('orderNo')) };
       if (!f.dataset.code && fd.get('code')) body.code = String(fd.get('code')).toUpperCase();
       try {
         if (f.dataset.code) await apiClient.put(`/api/admin/catalog/levels/${f.dataset.code}`, body);

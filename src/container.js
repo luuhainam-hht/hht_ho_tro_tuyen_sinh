@@ -51,6 +51,11 @@ const { createFeeService } = require('./services/feeService');
 const { createOtpService } = require('./services/otpService');
 const { createQuotaService } = require('./services/quotaService');
 const { createRecommendQuestionService } = require('./services/recommendQuestionService');
+const { createMediaService } = require('./services/mediaService');
+const { createNewsService } = require('./services/newsService');
+const { createSiteContentService } = require('./services/siteContentService');
+const { createConsultService } = require('./services/consultService');
+const { createSurveyService } = require('./services/surveyService');
 
 function createContainer({ db = getDb(), logger = console, llmTransport, groqTransport, mindtekTransport, fetchImpl, telegramBot: telegramBotOverride = null } = {}) {
   const isOriginAllowed = createOriginChecker();
@@ -80,6 +85,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   let majorsCache = { at: 0, rows: [] };
   const refreshMajors = async () => {
     await levelService.refresh();
+    await siteContentService.refresh();
     const { rows } = await db.query('SELECT code, name FROM majors WHERE is_active');
     majorsCache = { at: Date.now(), rows };
   };
@@ -111,7 +117,12 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   const zalo = createZaloZns({ db, env, configService, logger, ...(fetchImpl ? { fetchImpl } : {}), onAlert: (t) => healthMonitor.notify(t).catch(() => {}) });
   const otpService = createOtpService({ db, configService, logger, zalo, ...(fetchImpl ? { fetchImpl } : {}) });
   const appointmentReminder = createAppointmentReminder({ db, configService, zalo, sendSms: otpService.sendSms, logger });
-  const handbookService = createHandbookService({ db, configService, feeService, quotaService });
+  const mediaService = createMediaService({ db });
+  const newsService = createNewsService({ db, broadcast, mediaService });
+  const siteContentService = createSiteContentService({ db, broadcast, logger });
+  const consultService = createConsultService({ db, configService, broadcast });
+  const surveyService = createSurveyService({ db, configService, siteContentService, quotaService, llm, logger });
+  const handbookService = createHandbookService({ db, configService, feeService, quotaService, siteContentService, mediaService });
   const contactCardService = createContactCardService({ db, broadcast });
   const analyticsService = createAnalyticsService({ db, configService, llm, logger });
   const maintenanceService = createMaintenanceService({ db, configService, classifier });
@@ -187,6 +198,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
     if (type === 'CONFIG_UPDATED' && payload?.key) configService.reload(payload.key).catch((err) => logger.warn('[config] reload lỗi:', err.message));
     if (type === 'LEVELS_UPDATED') levelService.refresh().catch(() => {});
     if (type === 'RECOMMEND_QUESTIONS_UPDATED') recommendQuestionService.invalidate();
+    if (type === 'SITE_CONTENT_UPDATED') siteContentService.refresh().catch(() => {});
     if (type === 'AI_KEYS_UPDATED') aiKeyService.reload().catch((err) => logger.warn('[aiKeys] reload lỗi:', err.message));
     wsHub.localBroadcast(type, payload, { remote: true });
   }
@@ -194,7 +206,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   return {
     env, db, logger, isOriginAllowed, wsHub, broadcast, pgBus, configService, llm, aiMeter, aiKeyService, authService, staffService, classifier, faqMatcher, retriever, liveKnowledge,
     answerService, ingestService, kbService, faqService, handoffService, handbookService, contactCardService, recommendService, analyticsService,
-    maintenanceService, appointmentService, messengerService, levelService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, healthMonitor, changeNotifier, auditSeal, verifyAuditChain, telegramBot, telegramCommands, zalo, appointmentReminder, onBusEvent, refreshMajors,
+    maintenanceService, appointmentService, messengerService, levelService, mediaService, newsService, siteContentService, consultService, surveyService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, healthMonitor, changeNotifier, auditSeal, verifyAuditChain, telegramBot, telegramCommands, zalo, appointmentReminder, onBusEvent, refreshMajors,
     pgBusState: () => ({ connected: pgBus.isConnected() }),
   };
 }

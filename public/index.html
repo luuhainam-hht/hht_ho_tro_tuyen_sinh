@@ -20,8 +20,8 @@
   <main id="main">
     <section class="lookup-band" aria-labelledby="lookup-title"><div class="wrap lookup-grid">
       <div>
-        <h2 id="lookup-title" class="lookup-title">Tra cứu lịch hẹn nộp hồ sơ</h2>
-        <p class="small mb-0">Nhập mã <strong>HS-XXXX-XXXX</strong> hoặc quét QR trên phiếu hẹn để xem ngày giờ, tình trạng hồ sơ, đổi giờ hoặc hủy lịch.</p>
+        <h2 id="lookup-title" class="lookup-title" data-cms="home.lookup.title">Tra cứu lịch hẹn nộp hồ sơ</h2>
+        <p class="small mb-0" data-cms="home.lookup.text">Nhập mã HS-XXXX-XXXX hoặc quét QR trên phiếu hẹn để xem ngày giờ, tình trạng hồ sơ, đổi giờ hoặc hủy lịch.</p>
       </div>
       <div>
         <form class="ask ask--bordered lookup-form" data-action="home-lookup">
@@ -37,12 +37,12 @@
     <section class="hero">
       <div class="wrap hero-grid">
         <div>
-          <span class="tag" id="hero-status">Năm học 2026–2027</span>
-          <h1>Thông tin tuyển sinh Trường Cao đẳng Công nghệ cao Hà Nội</h1>
-          <p class="lede">Tra cứu ngành học, học phí, hồ sơ và lịch xét tuyển. Có câu hỏi, bạn nhập vào ô dưới đây để được giải đáp theo thông báo tuyển sinh của Nhà trường.</p>
+          <span class="tag" id="hero-status" data-cms="home.hero.tag">Năm học 2026–2027</span>
+          <h1 data-cms="home.hero.title">Thông tin tuyển sinh Trường Cao đẳng Công nghệ cao Hà Nội</h1>
+          <p class="lede" data-cms="home.hero.lede">Tra cứu ngành học, học phí, hồ sơ và lịch xét tuyển. Có câu hỏi, bạn nhập vào ô dưới đây để được giải đáp theo thông báo tuyển sinh của Nhà trường.</p>
           <form class="ask" data-action="hero-ask" role="search">
             <label class="visually-hidden" for="hero-q">Câu hỏi tuyển sinh</label>
-            <input id="hero-q" name="q" maxlength="300" autocomplete="off" placeholder="Ví dụ: Học xong lớp 9 thì học hệ nào?">
+            <input id="hero-q" name="q" maxlength="300" autocomplete="off" placeholder="Ví dụ: Học xong lớp 9 thì học hệ nào?" data-cms-placeholder="home.hero.placeholder">
             <button class="btn btn--primary" type="submit">Gửi câu hỏi</button>
           </form>
           <div class="chips" id="hero-chips">
@@ -54,7 +54,7 @@
           <p class="facts" id="hero-facts"><span>Trường công lập trực thuộc UBND TP Hà Nội</span></p>
         </div>
         <aside class="board" aria-labelledby="board-title">
-          <h2 id="board-title">Đang nhận hồ sơ</h2>
+          <h2 id="board-title" data-cms="home.board.title">Đang nhận hồ sơ</h2>
           <ul class="board-list" id="board-list"><li class="muted">Đang tải lịch tuyển sinh…</li></ul>
           <p class="small mt-s mb-0"><a href="/lich-tuyen-sinh.html">Xem toàn bộ lịch tuyển sinh</a></p>
         </aside>
@@ -62,19 +62,28 @@
     </section>
 
     <section class="section section--alt"><div class="wrap">
-      <h2>Các bước nhập học</h2>
+      <h2 data-cms="home.steps.title">Các bước nhập học</h2>
       <ol class="steps" id="steps"></ol>
     </div></section>
 
-    <section class="section section--alt"><div class="wrap paths">
-      <a class="path" href="/goi-y-nganh.html"><strong>Chưa biết chọn ngành?</strong><span>Làm bài trắc nghiệm sở thích 5 phút, nhận 3 ngành phù hợp kèm lý do.</span></a>
+    <section class="section section--alt"><div class="wrap paths" id="home-paths">
+      <a class="path" href="/goi-y-nganh.html"><strong>Chưa biết chọn ngành?</strong><span>Trả lời 10 câu khảo sát ngắn, nhận ngành phù hợp kèm lý do.</span></a>
+      <a class="path" href="/lo-trinh.html"><strong>Lộ trình học tập</strong><span>Xem sơ đồ học từ lớp 9, lớp 12 lên Trung cấp, Cao đẳng, liên thông và đi làm.</span></a>
       <a class="path" href="/ho-so.html"><strong>Chuẩn bị hồ sơ</strong><span>Danh mục giấy tờ theo từng đối tượng, đánh dấu và in ra mang theo.</span></a>
       <a class="path" href="/dat-lich.html"><strong>Đặt lịch nộp hồ sơ</strong><span>Chọn ngày giờ đến trường, nhận mã hẹn, không phải xếp hàng chờ.</span></a>
     </div></section>
 
+    <section class="section hidden" id="home-news-section"><div class="wrap">
+      <div class="btn-row row-between mb-m">
+        <h2 class="mb-0" data-cms="home.news.title">Tin tuyển sinh mới</h2>
+        <a class="btn btn--sm" href="/tin-tuc.html">Xem tất cả tin</a>
+      </div>
+      <div class="news-grid news-grid--home" id="home-news"></div>
+    </div></section>
+
     <section class="section"><div class="wrap">
       <div class="btn-row row-between mb-m">
-        <h2 class="mb-0">Ngành nghề theo khoa</h2>
+        <h2 class="mb-0" data-cms="home.faculties.title">Ngành nghề theo khoa</h2>
         <a class="btn btn--sm" href="/nganh.html">Lọc theo hệ đào tạo</a>
       </div>
       <div class="faculty-list" id="faculties"><p class="muted">Đang tải danh sách ngành…</p></div>
@@ -85,6 +94,7 @@
   <script src="/js/actionDelegate.js?v=20261205a"></script>
   <script src="/js/common.js?v=20261205a"></script>
   <script src="/js/qr.js?v=20261205a"></script>
+  <script src="/js/news.js?v=20261205a"></script>
   <script src="/js/pages/home.js?v=20261205a"></script>
 </body>
 </html>

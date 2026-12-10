@@ -111,17 +111,45 @@
   }
 
   // ---------- Khung trang ----------
+  // [đường dẫn, chữ mặc định, khóa nội dung (Phòng Tuyển sinh sửa ở Quản trị › Nội dung trang web)]. Mục "Giới thiệu" cố định.
   const NAV = [
-    ['/', 'Trang chủ'], ['/nganh.html', 'Ngành học'], ['/ho-so.html', 'Hồ sơ'], ['/lich-tuyen-sinh.html', 'Lịch tuyển sinh'],
-    ['/cam-nang.html', 'Hỏi đáp'], ['/goi-y-nganh.html', 'Gợi ý ngành'], ['/thanh-vien.html', 'Giới thiệu'], ['/lien-he.html', 'Liên hệ'],
+    ['/', 'Trang chủ', 'nav.home'], ['/nganh.html', 'Ngành học', 'nav.majors'], ['/tin-tuc.html', 'Tin tức', 'nav.news'], ['/ho-so.html', 'Hồ sơ', 'nav.docs'],
+    ['/lich-tuyen-sinh.html', 'Lịch tuyển sinh', 'nav.schedule'], ['/cam-nang.html', 'Hỏi đáp', 'nav.faq'], ['/goi-y-nganh.html', 'Gợi ý ngành', 'nav.recommend'],
+    ['/thanh-vien.html', 'Giới thiệu', null], ['/lien-he.html', 'Liên hệ', 'nav.contact'],
   ];
+
+  // ---------- Nội dung chữ sửa được (site_contents qua /api/meta › content) ----------
+  // Lưu bản gần nhất trên máy để lần mở sau hiện ngay chữ đã sửa, không nháy chữ mặc định.
+  const CONTENT_KEY = 'hht.content.v1';
+  let CONTENT = {};
+  try { CONTENT = JSON.parse(localStorage.getItem(CONTENT_KEY) || '{}') || {}; } catch { CONTENT = {}; }
+  /** Chữ của một khóa (hoặc chữ mặc định truyền vào khi chưa có). */
+  const content = (key, fallback = '') => {
+    const v = CONTENT[key];
+    return typeof v === 'string' && v.trim() ? v : fallback;
+  };
+  /** Khóa dạng "mỗi dòng một mục". */
+  const contentLines = (key, fallback = '') => content(key, fallback).split('\n').map((x) => x.trim()).filter(Boolean);
+  /** Gắn chữ vào mọi phần tử data-cms (textContent – không chèn HTML) và data-cms-placeholder. */
+  function applyContent(root = document) {
+    for (const n of root.querySelectorAll('[data-cms]')) {
+      const v = content(n.dataset.cms);
+      if (v) n.textContent = v;
+    }
+    for (const n of root.querySelectorAll('[data-cms-placeholder]')) {
+      const v = content(n.dataset.cmsPlaceholder);
+      if (v) n.setAttribute('placeholder', v);
+    }
+    const h1 = root.querySelector('h1[data-cms]');
+    if (h1 && root === document && !document.body.dataset.keepTitle) document.title = `${h1.textContent} – Tuyển sinh HHT`;
+  }
 
   function renderHeader() {
     const slot = $('[data-layout="header"]');
     if (!slot) return;
     const here = location.pathname === '/index.html' ? '/' : location.pathname;
     const nav = el('nav', { class: 'nav', id: 'site-nav', 'aria-label': 'Điều hướng chính' },
-      NAV.map(([href, label]) => el('a', { href, 'aria-current': here === href || (href !== '/' && here.startsWith(href.replace('.html', ''))) ? 'page' : null }, label)));
+      NAV.map(([href, label, key]) => el('a', { href, 'data-cms': key, 'aria-current': here === href || (href !== '/' && here.startsWith(href.replace('.html', ''))) ? 'page' : null }, key ? content(key, label) : label)));
     const topbar = el('div', { class: 'topbar', role: 'region', 'aria-label': 'Liên hệ nhanh' }, el('div', { class: 'wrap' },
       el('span', {}, 'Hotline tuyển sinh: ', el('a', { href: 'tel:0981670588', id: 'topbar-hotline' }, '0981 670 588')),
       el('span', {}, 'Email: ', el('a', { href: 'mailto:tuyensinh@hht.edu.vn', id: 'topbar-email' }, 'tuyensinh@hht.edu.vn')),
@@ -134,7 +162,7 @@
           el('img', { class: 'brand-logo brand-logo--full', src: '/img/logo-hht-full.png', alt: 'HHT – Trường Cao đẳng Công nghệ cao Hà Nội', width: '432', height: '64' })),
         nav,
         el('button', { class: 'btn btn--sm nav-toggle', 'aria-controls': 'site-nav', 'aria-expanded': 'false', 'data-action': 'toggle-nav' }, 'Menu'),
-        el('a', { class: 'btn btn--tag btn--sm', href: '/dat-lich.html' }, 'Đặt lịch nộp hồ sơ'))));
+        el('a', { class: 'btn btn--tag btn--sm', href: '/dat-lich.html', 'data-cms': 'header.cta' }, content('header.cta', 'Đặt lịch nộp hồ sơ')))));
   }
 
   // Tiêu đề chân trang dùng h2 (không phải h3) để thứ tự tiêu đề không nhảy cấp trên trang chỉ có h1.
@@ -144,7 +172,16 @@
     const footer = el('footer', { class: 'site-footer' });
     slot.replaceWith(footer);
     let cfg = {};
-    try { cfg = (await meta()).config; } catch { /* vẫn hiện chân trang tĩnh */ }
+    try {
+      const m = await meta();
+      cfg = m.config;
+      if (m.content) {
+        CONTENT = m.content;
+        try { localStorage.setItem(CONTENT_KEY, JSON.stringify(CONTENT)); } catch { /* chế độ riêng tư */ }
+        applyContent();
+        document.dispatchEvent(new CustomEvent('hht:content'));
+      }
+    } catch { /* vẫn hiện chân trang tĩnh */ }
     const hot = $('#topbar-hotline');
     if (hot && cfg.HOTLINE) { hot.textContent = cfg.HOTLINE; hot.href = `tel:${cfg.HOTLINE.replace(/\s/g, '')}`; }
     const mail = $('#topbar-email');
@@ -154,10 +191,12 @@
         el('div', {},
           el('img', { class: 'footer-logo footer-logo--full', src: '/img/logo-hht-full.png', alt: 'HHT – Trường Cao đẳng Công nghệ cao Hà Nội', width: '432', height: '64' }),
           el('h2', {}, cfg.SCHOOL_NAME || 'Trường Cao đẳng Công nghệ cao Hà Nội'),
-          el('p', {}, 'Trung tâm Tuyển sinh & Giải quyết việc làm: tầng 1 nhà A, Cơ sở 1, Phố Nhuệ Giang, Phường Xuân Phương, TP. Hà Nội.'),
+          el('p', { 'data-cms': 'footer.address' }, content('footer.address', 'Trung tâm Tuyển sinh & Giải quyết việc làm: tầng 1 nhà A, Cơ sở 1, Phố Nhuệ Giang, Phường Xuân Phương, TP. Hà Nội.')),
           el('p', {}, 'Hotline: ', el('a', { href: `tel:${(cfg.HOTLINE || '').replace(/\s/g, '')}` }, cfg.HOTLINE || ''), ' · Email: ', el('a', { href: `mailto:${cfg.ADMISSION_EMAIL || ''}` }, cfg.ADMISSION_EMAIL || ''))),
         el('div', {}, el('h2', {}, 'Thí sinh'), el('ul', {},
           el('li', {}, el('a', { href: '/nganh.html' }, 'Tra cứu ngành học')),
+          el('li', {}, el('a', { href: '/tin-tuc.html' }, 'Tin tức tuyển sinh')),
+          el('li', {}, el('a', { href: '/lo-trinh.html' }, 'Lộ trình học tập')),
           el('li', {}, el('a', { href: '/ho-so.html' }, 'Danh mục hồ sơ cần nộp')),
           el('li', {}, el('a', { href: '/huong-dan-dang-ky.html' }, 'Hướng dẫn đăng ký trực tuyến')),
           el('li', {}, el('a', { href: '/hen.html' }, 'Tra cứu lịch hẹn')))),
@@ -167,14 +206,14 @@
           el('li', {}, el('a', { href: cfg.FANPAGE_URL || '#', rel: 'noopener', target: '_blank' }, 'Trang Facebook tuyển sinh')),
           el('li', {}, el('a', { href: '/nguon-du-lieu.html' }, 'Nguồn dữ liệu của hệ thống')),
           el('li', {}, el('a', { href: '/thanh-vien.html' }, 'Nhóm thực hiện sản phẩm'))))),
-      el('p', { class: 'footer-note' }, `© ${new Date().getFullYear()} Trường Cao đẳng Công nghệ cao Hà Nội. Thông tin tuyển sinh tổng hợp từ các thông báo của Nhà trường; khi có khác biệt, văn bản do Nhà trường ban hành là căn cứ cuối cùng.`)));
+      el('p', { class: 'footer-note' }, `© ${new Date().getFullYear()} Trường Cao đẳng Công nghệ cao Hà Nội. ${content('footer.note', 'Thông tin tuyển sinh tổng hợp từ các thông báo của Nhà trường; khi có khác biệt, văn bản do Nhà trường ban hành là căn cứ cuối cùng.')}`)));
   }
 
   // ---------- Trợ lý ảo nổi ----------
   function mountChatLauncher() {
     if (document.body.dataset.noChat !== undefined) return;
     const btn = el('button', { class: 'chat-launcher', 'data-action': 'toggle-chat', 'aria-expanded': 'false', 'aria-controls': 'chat-frame' });
-    btn.append(svgChat(), document.createTextNode('Tư vấn tuyển sinh'));
+    btn.append(svgChat(), el('span', { 'data-cms': 'chat.launcher' }, content('chat.launcher', 'Tư vấn tuyển sinh')));
     document.body.append(btn);
   }
   function svgChat() {
@@ -226,14 +265,97 @@
     'print'() { window.print(); },
   });
 
+  /**
+   * Thanh tab truy cập được bằng bàn phím (mũi tên trái/phải). tabs: [{ id, label, render: () => Node }].
+   * Ghi tab đang mở lên #hash để gửi đường dẫn đúng tab; nội dung tab dựng khi mở lần đầu.
+   */
+  function tabsView(tabs, { hash = true, cls = '', initial = null, onChange = null } = {}) {
+    const bar = el('div', { class: `tabs ${cls}`, role: 'tablist' });
+    const panes = el('div', { class: 'tab-panes' });
+    const built = new Map();
+    const fromHash = hash ? decodeURIComponent(location.hash.slice(1)) : null;
+    let current = tabs.find((t) => t.id === fromHash)?.id || initial || tabs[0]?.id;
+    function show(id, focus = false) {
+      current = id;
+      for (const b of bar.children) {
+        const on = b.dataset.tab === id;
+        b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
+        if (on && focus) b.focus();
+      }
+      if (!built.has(id)) {
+        const t = tabs.find((x) => x.id === id);
+        const pane = el('div', { class: 'tab-pane', role: 'tabpanel', id: `pane-${id}`, 'aria-labelledby': `tab-${id}` }, t.render());
+        built.set(id, pane); panes.append(pane);
+      }
+      for (const [k, pane] of built) pane.hidden = k !== id;
+      if (hash) history.replaceState(null, '', `#${encodeURIComponent(id)}`);
+      if (onChange) onChange(id);
+    }
+    tabs.forEach((t) => bar.append(el('button', { type: 'button', role: 'tab', id: `tab-${t.id}`, 'data-tab': t.id, 'aria-controls': `pane-${t.id}`, class: 'tab' }, t.label,
+      t.count !== undefined && t.count !== null ? el('span', { class: 'tab-count' }, String(t.count)) : null)));
+    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) show(b.dataset.tab); });
+    bar.addEventListener('keydown', (e) => {
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+      const ids = tabs.map((t) => t.id); let i = ids.indexOf(current);
+      i = e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length;
+      e.preventDefault(); show(ids[i], true);
+    });
+    const wrap = el('div', { class: 'tabs-wrap' }, bar, panes);
+    wrap.show = show;
+    show(current);
+    return wrap;
+  }
+
+  /**
+   * Văn bản tin tức -> DOM an toàn (không innerHTML). Cú pháp: "## Tiêu đề", "### Tiêu đề nhỏ", "- gạch đầu dòng",
+   * "1. danh sách số", dòng trống tách đoạn, **chữ đậm**, [chữ](https://… hoặc /đường-dẫn), [[anh:ID|chú thích]].
+   */
+  function richText(text) {
+    const frag = document.createDocumentFragment();
+    const inline = (s) => {
+      const out = [];
+      const re = /\*\*([^*]+)\*\*|\[([^\]]+)\]\(((?:https?:\/\/|\/)[^)\s]*)\)/g;
+      let last = 0; let m;
+      while ((m = re.exec(s))) {
+        if (m.index > last) out.push(s.slice(last, m.index));
+        if (m[1]) out.push(el('strong', {}, m[1]));
+        else out.push(el('a', { href: m[3], ...(m[3].startsWith('http') ? { target: '_blank', rel: 'noopener noreferrer' } : {}) }, m[2]));
+        last = re.lastIndex;
+      }
+      if (last < s.length) out.push(s.slice(last));
+      return out;
+    };
+    let list = null; let para = [];
+    const flushPara = () => { if (para.length) { frag.append(el('p', {}, inline(para.join(' ')))); para = []; } };
+    const flushList = () => { if (list) { frag.append(list); list = null; } };
+    for (const raw of String(text || '').split('\n')) {
+      const line = raw.trim();
+      const img = /^\[\[anh:(\d+)(?:\|([^\]]*))?\]\]$/.exec(line);
+      if (!line) { flushPara(); flushList(); continue; }
+      if (img) { flushPara(); flushList(); frag.append(el('figure', { class: 'rich-figure' }, el('img', { src: `/api/media/${img[1]}`, alt: img[2] || '', loading: 'lazy' }), img[2] ? el('figcaption', {}, img[2]) : null)); continue; }
+      let m = /^(#{2,3})\s+(.*)$/.exec(line);
+      if (m) { flushPara(); flushList(); frag.append(el(m[1].length === 2 ? 'h2' : 'h3', {}, inline(m[2]))); continue; }
+      m = /^(?:[-•*]|(\d+)[.)])\s+(.*)$/.exec(line);
+      if (m) {
+        flushPara();
+        const tag = m[1] ? 'ol' : 'ul';
+        if (!list || list.tagName.toLowerCase() !== tag) { flushList(); list = el(tag); }
+        list.append(el('li', {}, inline(m[2]))); continue;
+      }
+      flushList(); para.push(line);
+    }
+    flushPara(); flushList();
+    return frag;
+  }
+
   // Script nằm cuối <body> nên khung đầu trang đã có trong DOM: vẽ ngay, không đợi DOMContentLoaded,
   // để trình duyệt không kịp vẽ trang thiếu đầu trang rồi đẩy nội dung xuống (giật trang – CLS).
-  function mountLayout() { renderHeader(); renderFooter(); mountChatLauncher(); }
+  function mountLayout() { renderHeader(); applyContent(); renderFooter(); mountChatLauncher(); }
   if (document.querySelector('[data-layout="header"]') || document.readyState !== 'loading') mountLayout();
   else document.addEventListener('DOMContentLoaded', mountLayout);
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
 
-  Object.assign(window, { $, $$, el, toast, confirmDialog, openChat, hht: { LEVEL_SHORT, fmtDate, weekday, money, params, meta, resetMeta, facultyLink, feeBox } });
+  Object.assign(window, { $, $$, el, toast, confirmDialog, openChat, hht: { LEVEL_SHORT, fmtDate, weekday, money, params, meta, resetMeta, facultyLink, feeBox, content, contentLines, applyContent, tabsView, richText } });
 })();

@@ -8,8 +8,8 @@
 const { LEVEL_LIST, LEVEL_SHORT } = require('../constants/catalog');
 
 const levelIndex = (code) => { const i = LEVEL_LIST.findIndex((l) => l.code === code); return i < 0 ? 999 : i; };
-const COLUMNS = 'major_code, level, quota_cs1, quota_cs2, quota_cs3, duration, tuition_min, tuition_max, tuition_note, methods, note, updated_at';
-const FIELDS = ['quota_cs1', 'quota_cs2', 'quota_cs3', 'duration', 'tuition_min', 'tuition_max', 'tuition_note', 'methods', 'note'];
+const COLUMNS = 'major_code, level, quota_cs1, quota_cs2, quota_cs3, duration, tuition_min, tuition_max, tuition_note, methods, note, study_content, updated_at';
+const FIELDS = ['quota_cs1', 'quota_cs2', 'quota_cs3', 'duration', 'tuition_min', 'tuition_max', 'tuition_note', 'methods', 'note', 'study_content'];
 
 const byLevel = (a, b) => levelIndex(a.level) - levelIndex(b.level) || a.level.localeCompare(b.level);
 

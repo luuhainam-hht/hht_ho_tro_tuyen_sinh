@@ -27,6 +27,8 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const JSON_BODY_LIMIT = '64kb';
 const PHOTO_BODY_LIMIT = '900kb';
 const PHOTO_UPLOAD_PATH = /^\/api\/admin\/contact-cards\/(\d+|me)\/photo$/;
+const MEDIA_UPLOAD_PATH = /^\/api\/admin\/media\/?$/; // ảnh ngành/tin tức: data URL ≤ 800 KB ảnh
+const MEDIA_BODY_LIMIT = '1200kb';
 const SHUTDOWN_TIMEOUT_MS = 8_000;
 const STATIC_MAX_AGE_MS = 60 * 60 * 1000;
 const FONT_CACHE = 'public, max-age=31536000, immutable'; // tên file phông không bao giờ đổi nội dung
@@ -58,6 +60,7 @@ function createApp(c) {
   // rawBody: Messenger ký HMAC trên byte gốc của body.
   // Ảnh thẻ cán bộ tư vấn (data URL đã thu nhỏ ở trình duyệt, ≤ 512 KB ảnh) cần body lớn hơn 64 KB: chỉ mở cho đúng 2 đường này.
   app.use(PHOTO_UPLOAD_PATH, express.json({ limit: PHOTO_BODY_LIMIT }));
+  app.use(MEDIA_UPLOAD_PATH, express.json({ limit: MEDIA_BODY_LIMIT }));
   app.use(express.json({ limit: JSON_BODY_LIMIT, verify: (req, _res, buf) => { if (req.originalUrl.startsWith('/api/messenger')) req.rawBody = buf; } }));
 
   app.use('/api/auth/login', limits.login);
@@ -82,6 +85,17 @@ function createApp(c) {
   app.use('/api/admin/ai', staff, require('./routes/adminAiRoutes')(deps));
   app.use('/api/admin/audit', staff, require('./routes/adminAuditRoutes')(deps));
   app.use('/api/admin/recommend', staff, require('./routes/adminRecommendRoutes')(deps));
+  const content = require('./routes/contentRoutes');
+  const adminContent = require('./routes/adminContentRoutes');
+  app.use('/api/news', content.newsRoutes(deps));
+  app.use('/api/media', content.mediaRoutes(deps));
+  app.use('/api/consult', content.consultRoutes(deps));
+  app.use('/api/admin/news', staff, adminContent.adminNewsRoutes(deps));
+  app.use('/api/admin/media', staff, adminContent.adminMediaRoutes(deps));
+  app.use('/api/admin/site-content', staff, adminContent.adminSiteContentRoutes(deps));
+  app.use('/api/admin/survey', staff, adminContent.adminSurveyRoutes(deps));
+  app.use('/api/admin/consult', staff, adminContent.adminConsultRoutes(deps));
+  app.use('/api/admin/reports', staff, adminContent.adminReportRoutes(deps));
   app.use('/api', require('./routes/publicRoutes')(deps)); // mount trần: luôn SAU CÙNG
 
   const assets = c.staticAssets || createStaticAssets(PUBLIC_DIR, { production: c.env.NODE_ENV === 'production', logger: c.logger });

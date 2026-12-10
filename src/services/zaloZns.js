@@ -18,6 +18,8 @@ const { createSecretBox } = require('../utils/secretBox');
 const SEND_URL = 'https://business.openapi.zalo.me/message/template';
 const OAUTH_URL = 'https://oauth.zaloapp.com/v4/oa/access_token';
 const TOKEN_NAME = 'zalo_oa';
+const APP_SECRET_NAME = 'zalo_app_secret'; // App Secret do Quản trị nhập trên trang quản trị (mã hóa), ưu tiên hơn biến môi trường
+const APP_CACHE_MS = 30_000;
 const REFRESH_BEFORE_MS = 2 * 3600_000;
 const LOCK = 'hht-zalo-token';
 /** Lỗi của Zalo nghĩa là access token hỏng/hết hạn -> làm mới rồi gửi lại một lần. */
@@ -42,7 +44,19 @@ function toZaloPhone(phone) {
 function createZaloZns({ db, env, configService, logger = console, fetchImpl = (...a) => fetch(...a), onAlert = null, now = () => Date.now() }) {
   const box = createSecretBox(env.SECRET_ENCRYPTION_KEY || env.VISITOR_HASH_SECRET || 'hht-dev');
   const cfg = (k, d) => (configService?.getOr ? configService.getOr(k, d) : d);
-  const appConfigured = () => Boolean(env.ZALO_APP_ID && env.ZALO_APP_SECRET);
+  // App ID / App Secret: nhập trên trang quản trị (Cấu hình › Gửi mã qua Zalo) – lưu ZALO_APP_ID trong system_configs,
+  // App Secret mã hóa trong integration_tokens. Chưa nhập thì dùng biến môi trường ZALO_APP_ID / ZALO_APP_SECRET như cũ.
+  let appCache = { secret: null, at: 0 };
+  async function loadApp(force = false) {
+    if (!force && now() - appCache.at < APP_CACHE_MS) return;
+    try {
+      const { rows } = await db.query('SELECT value_enc FROM integration_tokens WHERE name = ?', [APP_SECRET_NAME]);
+      appCache = { secret: rows[0]?.value_enc ? box.decrypt(rows[0].value_enc) || null : null, at: now() };
+    } catch { appCache = { secret: null, at: now() }; }
+  }
+  const appId = () => String(cfg('ZALO_APP_ID', '') || env.ZALO_APP_ID || '').trim();
+  const appSecret = () => appCache.secret || env.ZALO_APP_SECRET || '';
+  const appConfigured = () => Boolean(appId() && appSecret());
   const templateId = () => String(cfg('ZALO_ZNS_TEMPLATE_ID', '') || env.ZALO_ZNS_TEMPLATE_ID || '').trim();
   let lastAlertAt = 0;
 
@@ -70,9 +84,9 @@ function createZaloZns({ db, env, configService, logger = console, fetchImpl = (
 
   /** Đổi refresh token lấy cặp mã mới. Gọi trong transaction đã giữ khóa LOCK. */
   async function refreshWith(c, refreshToken) {
-    const body = new URLSearchParams({ refresh_token: refreshToken, app_id: String(env.ZALO_APP_ID), grant_type: 'refresh_token' });
+    const body = new URLSearchParams({ refresh_token: refreshToken, app_id: appId(), grant_type: 'refresh_token' });
     const r = await fetchImpl(OAUTH_URL, {
-      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', secret_key: String(env.ZALO_APP_SECRET) }, body, signal: AbortSignal.timeout(10_000),
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', secret_key: String(appSecret()) }, body, signal: AbortSignal.timeout(10_000),
     });
     let j = {};
     try { j = await r.json(); } catch { /* không phải JSON */ }
@@ -87,7 +101,8 @@ function createZaloZns({ db, env, configService, logger = console, fetchImpl = (
 
   /** Access token còn hạn (làm mới nếu cần). force: bắt buộc làm mới (Zalo báo token hỏng). */
   async function accessToken({ force = false } = {}) {
-    if (!appConfigured()) throw new Error('Chưa cấu hình ZALO_APP_ID / ZALO_APP_SECRET');
+    await loadApp();
+    if (!appConfigured()) throw new Error('Chưa nhập App ID / App Secret của ứng dụng Zalo (Cấu hình › Gửi mã qua Zalo)');
     const cur = await readToken();
     if (!force && cur?.accessToken && cur.expiresAt - now() > REFRESH_BEFORE_MS) return cur.accessToken;
     const out = await db.withTransaction(async (c) => {
@@ -160,6 +175,7 @@ function createZaloZns({ db, env, configService, logger = console, fetchImpl = (
 
   /** Lượt định kỳ: làm mới trước khi hết hạn để refresh token luôn được gia hạn (không chết sau 3 tháng không dùng). */
   async function keepAlive() {
+    await loadApp();
     if (!appConfigured()) return null;
     const cur = await readToken();
     if (!cur?.refreshToken && !env.ZALO_REFRESH_TOKEN) return null;
@@ -171,7 +187,8 @@ function createZaloZns({ db, env, configService, logger = console, fetchImpl = (
 
   /** Quản trị dán refresh token mới (lấy từ công cụ API Explorer của Zalo): đổi ngay lấy access token để kiểm tra. */
   async function setRefreshToken(refreshToken) {
-    if (!appConfigured()) throw new Error('Chưa cấu hình ZALO_APP_ID / ZALO_APP_SECRET trong biến môi trường');
+    await loadApp(true);
+    if (!appConfigured()) throw new Error('Chưa nhập App ID / App Secret của ứng dụng Zalo (ô phía trên)');
     return db.withTransaction(async (c) => {
       await c.query('SELECT pg_advisory_xact_lock(hashtext(?))', [LOCK]);
       await refreshWith(c, String(refreshToken).trim());
@@ -179,17 +196,33 @@ function createZaloZns({ db, env, configService, logger = console, fetchImpl = (
     });
   }
 
+  /** Quản trị lưu App Secret (mã hóa). Chuỗi rỗng = xóa, quay về biến môi trường. */
+  async function setAppSecret(secret) {
+    const s = String(secret || '').trim();
+    if (!s) await db.query('DELETE FROM integration_tokens WHERE name = ?', [APP_SECRET_NAME]);
+    else {
+      await db.query(
+        `INSERT INTO integration_tokens (name, value_enc, updated_at) VALUES (?, ?, now())
+         ON CONFLICT (name) DO UPDATE SET value_enc = EXCLUDED.value_enc, last_error = NULL, updated_at = now()`, [APP_SECRET_NAME, box.encrypt(s)],
+      );
+    }
+    await loadApp(true);
+  }
+
   async function status(c = db) {
+    await loadApp(true);
     const t = await readToken(c);
     return {
-      appConfigured: appConfigured(), templateId: templateId() || null, devMode: cfg('ZALO_ZNS_DEV_MODE', false) === true,
+      appConfigured: appConfigured(), appId: appId() || null, appIdSource: cfg('ZALO_APP_ID', '') ? 'ADMIN' : (env.ZALO_APP_ID ? 'ENV' : null),
+      appSecretSource: appCache.secret ? 'ADMIN' : (env.ZALO_APP_SECRET ? 'ENV' : null),
+      otpParam: cfg('ZALO_ZNS_OTP_PARAM', 'otp'), templateId: templateId() || null, devMode: cfg('ZALO_ZNS_DEV_MODE', false) === true,
       hasToken: Boolean(t?.refreshToken), tokenBroken: Boolean(t?.broken), accessExpiresAt: t?.expiresAt ? new Date(t.expiresAt).toISOString() : null,
       lastError: t?.lastError || null, updatedAt: t?.updatedAt || null, envRefreshToken: Boolean(env.ZALO_REFRESH_TOKEN),
       ready: appConfigured() && Boolean(templateId()) && (Boolean(t?.refreshToken) || Boolean(env.ZALO_REFRESH_TOKEN)),
     };
   }
 
-  return { sendOtp, sendTemplate, accessToken, keepAlive, setRefreshToken, status, appConfigured };
+  return { sendOtp, sendTemplate, accessToken, keepAlive, setRefreshToken, setAppSecret, status, appConfigured };
 }
 
 module.exports = { createZaloZns, toZaloPhone };

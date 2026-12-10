@@ -236,6 +236,78 @@ const MIGRATIONS = [
           ALTER TABLE appointments ADD COLUMN IF NOT EXISTS remind_error TEXT;
           CREATE INDEX IF NOT EXISTS idx_appointments_remind ON appointments (slot_id) WHERE status = 'BOOKED' AND remind_status IS NULL;`,
   },
+  {
+    // Nâng cấp 12/2026 (bàn giao Phòng Tuyển sinh):
+    //  - Ảnh lưu trong CSDL (media_files): ảnh bìa/thư viện ảnh ngành, ảnh tin tức.
+    //  - Ngành: giới thiệu chi tiết (điểm nổi bật, chương trình học, cơ sở vật chất, thu nhập khởi điểm, tuyển dụng ngay,
+    //    hình thức đào tạo, ảnh) + nội dung học theo hệ (major_programs.study_content).
+    //  - Hệ tuyển sinh: hệ học tiếp (next_levels) để vẽ cây lộ trình học tập.
+    //  - Tin tức tuyển sinh (news_posts); nội dung chữ của mọi trang công khai (site_contents).
+    //  - Tư vấn với cán bộ: hệ tư vấn, số người tối đa, san sẻ tải (contact_cards) + yêu cầu tư vấn gắn cán bộ (handoff_requests).
+    id: '2026-12-10-news-cms-consult-roadmap',
+    sql: `CREATE TABLE IF NOT EXISTS media_files (
+            id BIGSERIAL PRIMARY KEY,
+            mime TEXT NOT NULL CHECK (mime IN ('image/jpeg', 'image/png', 'image/webp')),
+            data BYTEA NOT NULL CHECK (octet_length(data) BETWEEN 100 AND 819200),
+            purpose TEXT NOT NULL DEFAULT 'GENERAL' CHECK (purpose IN ('GENERAL', 'MAJOR', 'NEWS', 'SITE')),
+            alt TEXT NOT NULL DEFAULT '' CHECK (char_length(alt) <= 200),
+            created_by BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS highlights JSONB NOT NULL DEFAULT '[]'::jsonb;
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS curriculum JSONB NOT NULL DEFAULT '[]'::jsonb;
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS facilities TEXT NOT NULL DEFAULT '';
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS salary_min INT CHECK (salary_min IS NULL OR salary_min >= 0);
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS salary_max INT CHECK (salary_max IS NULL OR salary_max >= 0);
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS job_placement BOOLEAN NOT NULL DEFAULT FALSE;
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS placement_note TEXT NOT NULL DEFAULT '';
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS training_forms TEXT[] NOT NULL DEFAULT ARRAY['FULLTIME']::text[];
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS cover_media_id BIGINT REFERENCES media_files (id) ON DELETE SET NULL;
+          ALTER TABLE majors ADD COLUMN IF NOT EXISTS gallery JSONB NOT NULL DEFAULT '[]'::jsonb;
+          ALTER TABLE major_programs ADD COLUMN IF NOT EXISTS study_content TEXT;
+          ALTER TABLE admission_levels ADD COLUMN IF NOT EXISTS next_levels TEXT[] NOT NULL DEFAULT '{}';
+          UPDATE admission_levels SET next_levels = ARRAY['TRUNG_CAP'] WHERE code = 'SO_CAP' AND next_levels = '{}';
+          UPDATE admission_levels SET next_levels = ARRAY['CAO_DANG'] WHERE code = 'TRUNG_CAP' AND next_levels = '{}';
+          CREATE TABLE IF NOT EXISTS news_posts (
+            id BIGSERIAL PRIMARY KEY,
+            slug TEXT NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9-]{3,120}$'),
+            title TEXT NOT NULL CHECK (char_length(title) BETWEEN 5 AND 250),
+            summary TEXT NOT NULL DEFAULT '' CHECK (char_length(summary) <= 600),
+            body TEXT NOT NULL DEFAULT '' CHECK (char_length(body) <= 30000),
+            category TEXT NOT NULL DEFAULT 'TUYEN_SINH' CHECK (category IN ('TUYEN_SINH', 'THONG_BAO', 'SU_KIEN', 'HUONG_NGHIEP', 'HOC_BONG')),
+            cover_media_id BIGINT REFERENCES media_files (id) ON DELETE SET NULL,
+            is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+            status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PUBLISHED', 'HIDDEN')),
+            published_at TIMESTAMPTZ,
+            author_id BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            views INT NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+          CREATE INDEX IF NOT EXISTS idx_news_public ON news_posts (status, is_pinned DESC, published_at DESC);
+          DROP TRIGGER IF EXISTS trg_news_posts_updated_at ON news_posts;
+          CREATE TRIGGER trg_news_posts_updated_at BEFORE UPDATE ON news_posts FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+          CREATE TABLE IF NOT EXISTS site_contents (
+            key TEXT PRIMARY KEY CHECK (key ~ '^[a-z0-9_.-]{2,80}$'),
+            value TEXT NOT NULL CHECK (char_length(value) <= 20000),
+            updated_by BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+          ALTER TABLE contact_cards ADD COLUMN IF NOT EXISTS consult_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+          ALTER TABLE contact_cards ADD COLUMN IF NOT EXISTS consult_levels TEXT[] NOT NULL DEFAULT '{}';
+          ALTER TABLE contact_cards ADD COLUMN IF NOT EXISTS consult_capacity INT NOT NULL DEFAULT 20 CHECK (consult_capacity BETWEEN 0 AND 10000);
+          ALTER TABLE contact_cards ADD COLUMN IF NOT EXISTS consult_share BOOLEAN NOT NULL DEFAULT TRUE;
+          ALTER TABLE handoff_requests ADD COLUMN IF NOT EXISTS channel TEXT NOT NULL DEFAULT 'CHAT';
+          ALTER TABLE handoff_requests DROP CONSTRAINT IF EXISTS handoff_requests_channel_check;
+          ALTER TABLE handoff_requests ADD CONSTRAINT handoff_requests_channel_check CHECK (channel IN ('CHAT', 'CONTACT', 'RECOMMEND'));
+          ALTER TABLE handoff_requests ADD COLUMN IF NOT EXISTS contact_card_id BIGINT REFERENCES contact_cards (id) ON DELETE SET NULL;
+          ALTER TABLE handoff_requests ADD COLUMN IF NOT EXISTS requested_card_id BIGINT REFERENCES contact_cards (id) ON DELETE SET NULL;
+          ALTER TABLE handoff_requests ADD COLUMN IF NOT EXISTS level TEXT;
+          ALTER TABLE handoff_requests ADD COLUMN IF NOT EXISTS major_code TEXT REFERENCES majors (code) ON DELETE SET NULL ON UPDATE CASCADE;
+          ALTER TABLE handoff_requests ADD COLUMN IF NOT EXISTS assign_note TEXT;
+          CREATE INDEX IF NOT EXISTS idx_handoff_card_open ON handoff_requests (contact_card_id) WHERE status IN ('NEW', 'ASSIGNED');
+          ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_target_type_check;
+          ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR',
+            'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD',
+            'NEWS', 'SITE_CONTENT', 'MEDIA'));`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {

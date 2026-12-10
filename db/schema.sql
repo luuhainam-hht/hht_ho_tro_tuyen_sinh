@@ -595,6 +595,49 @@ CREATE TABLE IF NOT EXISTS contact_card_photos (
 );
 
 -- ---------------------------------------------------------------------------
+-- Ảnh dùng chung (ảnh bìa/thư viện ảnh ngành, ảnh tin tức): lưu BYTEA trong CSDL như ảnh thẻ cán bộ –
+-- không phụ thuộc ổ đĩa máy chủ (Render xóa ổ đĩa khi deploy lại). Trình duyệt thu nhỏ trước khi gửi (≤ 800 KB).
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS media_files (
+  id          BIGSERIAL PRIMARY KEY,
+  mime        TEXT NOT NULL CHECK (mime IN ('image/jpeg', 'image/png', 'image/webp')),
+  data        BYTEA NOT NULL CHECK (octet_length(data) BETWEEN 100 AND 819200),
+  purpose     TEXT NOT NULL DEFAULT 'GENERAL' CHECK (purpose IN ('GENERAL', 'MAJOR', 'NEWS', 'SITE')),
+  alt         TEXT NOT NULL DEFAULT '' CHECK (char_length(alt) <= 200),
+  created_by  BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Tin tức tuyển sinh (Phòng Tuyển sinh đăng/ẩn/ghim). body: văn bản thuần có cú pháp đơn giản (## tiêu đề, - gạch đầu dòng,
+-- [chữ](https://…), [[anh:ID|chú thích]]) – trang công khai dựng DOM an toàn, không dùng innerHTML.
+CREATE TABLE IF NOT EXISTS news_posts (
+  id              BIGSERIAL PRIMARY KEY,
+  slug            TEXT NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9-]{3,120}$'),
+  title           TEXT NOT NULL CHECK (char_length(title) BETWEEN 5 AND 250),
+  summary         TEXT NOT NULL DEFAULT '' CHECK (char_length(summary) <= 600),
+  body            TEXT NOT NULL DEFAULT '' CHECK (char_length(body) <= 30000),
+  category        TEXT NOT NULL DEFAULT 'TUYEN_SINH' CHECK (category IN ('TUYEN_SINH', 'THONG_BAO', 'SU_KIEN', 'HUONG_NGHIEP', 'HOC_BONG')),
+  cover_media_id  BIGINT REFERENCES media_files (id) ON DELETE SET NULL,
+  is_pinned       BOOLEAN NOT NULL DEFAULT FALSE,
+  status          TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PUBLISHED', 'HIDDEN')),
+  published_at    TIMESTAMPTZ,
+  author_id       BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+  views           INT NOT NULL DEFAULT 0,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_news_public ON news_posts (status, is_pinned DESC, published_at DESC);
+
+-- Nội dung chữ của các trang công khai (tiêu đề, lời giới thiệu, nút, thẻ…) – Phòng Tuyển sinh sửa ở
+-- Quản trị › Nội dung trang web. Khóa không có dòng = dùng chữ mặc định (src/constants/siteContentDefaults.js).
+CREATE TABLE IF NOT EXISTS site_contents (
+  key         TEXT PRIMARY KEY CHECK (key ~ '^[a-z0-9_.-]{2,80}$'),
+  value       TEXT NOT NULL CHECK (char_length(value) <= 20000),
+  updated_by  BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- ---------------------------------------------------------------------------
 -- Phiên bản kho tri thức: đổi khi publish/archive tài liệu hoặc duyệt/sửa FAQ của năm hiện hành.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE VIEW v_kb_version AS
@@ -612,6 +655,7 @@ SELECT md5(
   || '|' || COALESCE((SELECT max(f.updated_at)::text || ':' || count(*)::text FROM enrollment_fee_items f), '')
   || '|' || COALESCE((SELECT max(l.updated_at)::text || ':' || count(*)::text FROM admission_levels l), '')
   || '|' || COALESCE((SELECT max(cc.updated_at)::text || ':' || count(*)::text FROM contact_cards cc), '')   -- số cán bộ tư vấn trợ lý đọc
+  || '|' || COALESCE((SELECT max(n.updated_at)::text || ':' || count(*)::text FROM news_posts n WHERE n.status = 'PUBLISHED'), '')   -- tin tức tuyển sinh
 ) AS kb_version;
 
 -- ---------------------------------------------------------------------------
@@ -622,7 +666,7 @@ DECLARE t TEXT;
 BEGIN
   FOREACH t IN ARRAY ARRAY['staff', 'system_configs', 'kb_documents', 'faq_entries', 'majors', 'major_programs', 'admission_items',
                            'handoff_requests', 'jobs', 'appointment_slots', 'appointments', 'ai_api_keys',
-                           'admission_levels', 'enrollment_fee_items', 'recommend_questions', 'contact_cards']
+                           'admission_levels', 'enrollment_fee_items', 'recommend_questions', 'contact_cards', 'news_posts']
   LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_%1$s_updated_at ON %1$I', t);
     EXECUTE format('CREATE TRIGGER trg_%1$s_updated_at BEFORE UPDATE ON %1$I

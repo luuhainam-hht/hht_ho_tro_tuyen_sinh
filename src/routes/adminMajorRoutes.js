@@ -72,12 +72,86 @@ function majorFields(body, { creating = false } = {}) {
     support_custom: body?.supportCustom === '' ? null : (v.str(body, 'supportCustom', { label: 'Cách tính hỗ trợ khác', max: 1000 }) ?? undefined),
     recommend_priority: v.bool(body, 'recommendPriority') ?? undefined,
   };
+  Object.assign(fields, detailFields(body));
   if (fields.support_mode === 'CUSTOM' && body?.supportCustom !== undefined && !fields.support_custom) throw new HttpError(400, 'Nhập cách tính hỗ trợ học phí khác (vd: miễn 100% học phí giai đoạn Trung cấp theo NĐ 81)');
   // Cho phép xóa trắng mức hỗ trợ (gửi chuỗi rỗng) – normalizeSupport trả null.
   if (body?.stateSupport === '') fields.state_support = null;
   if (body?.enterpriseSupport === '') fields.enterprise_support = null;
   const pct = (s) => { const m = /^(\d{1,3})%$/.exec(s || ''); return m ? Number(m[1]) : 0; };
   if (pct(fields.state_support) + pct(fields.enterprise_support) > 100) throw new HttpError(400, 'Tổng mức hỗ trợ Nhà nước + Doanh nghiệp vượt quá 100%');
+  return fields;
+}
+
+const TRAINING_FORM_CODES = ['FULLTIME', 'WORK_STUDY', 'SHORT_COURSE'];
+const WORK_STYLE_CODES = ['WORKSHOP', 'OFFICE', 'PEOPLE', 'OUTDOOR', 'CREATIVE'];
+/** Danh sách chữ (mỗi phần tử một dòng): bỏ dòng trống, giới hạn số dòng và độ dài. */
+function lines(body, key, label, { maxItems = 30, maxLength = 300 } = {}) {
+  if (body?.[key] === undefined) return undefined;
+  const raw = Array.isArray(body[key]) ? body[key] : String(body[key] || '').split('\n');
+  const out = raw.map((x) => String(x ?? '').trim()).filter(Boolean);
+  if (out.length > maxItems) throw new HttpError(400, `${label}: tối đa ${maxItems} dòng`);
+  const long = out.find((x) => x.length > maxLength);
+  if (long) throw new HttpError(400, `${label}: mỗi dòng không quá ${maxLength} ký tự`);
+  return out;
+}
+/**
+ * Giới thiệu chi tiết ngành (trang chi tiết ngành – Phòng Tuyển sinh, Quản trị, Khoa, cán bộ tư vấn sửa):
+ * điểm nổi bật, cơ hội việc làm, kỹ năng, chương trình học, cơ sở vật chất, thu nhập khởi điểm, tuyển dụng ngay,
+ * hình thức đào tạo, môi trường làm việc, ảnh bìa + thư viện ảnh.
+ */
+function detailFields(body) {
+  const f = {
+    highlights: lines(body, 'highlights', 'Điểm nổi bật', { maxItems: 12 }),
+    career_paths: lines(body, 'careerPaths', 'Cơ hội việc làm', { maxItems: 20 }),
+    skills: lines(body, 'skills', 'Kỹ năng đạt được', { maxItems: 20 }),
+    curriculum: lines(body, 'curriculum', 'Chương trình học', { maxItems: 40, maxLength: 500 }),
+    facilities: body?.facilities === undefined ? undefined : (v.str(body, 'facilities', { label: 'Cơ sở vật chất', max: 3000 }) || ''),
+    placement_note: body?.placementNote === undefined ? undefined : (v.str(body, 'placementNote', { label: 'Ghi chú tuyển dụng', max: 500 }) || ''),
+    job_placement: v.bool(body, 'jobPlacement') ?? undefined,
+    profile_is_sample: v.bool(body, 'profileIsSample') ?? undefined,
+  };
+  for (const [k, key, label] of [['salary_min', 'salaryMin', 'Thu nhập khởi điểm từ'], ['salary_max', 'salaryMax', 'Thu nhập khởi điểm đến']]) {
+    if (body?.[key] === undefined) continue;
+    f[k] = body[key] === '' || body[key] === null ? null : v.int(body, key, { label, min: 0, max: 500000000 });
+  }
+  if (f.salary_min && f.salary_max && f.salary_min > f.salary_max) throw new HttpError(400, 'Thu nhập khởi điểm: mức "từ" lớn hơn mức "đến"');
+  if (body?.trainingForms !== undefined) {
+    const t = v.strArray(body, 'trainingForms', { label: 'Hình thức đào tạo', maxItems: 3 });
+    if (!t.every((x) => TRAINING_FORM_CODES.includes(x))) throw new HttpError(400, 'Hình thức đào tạo không hợp lệ');
+    f.training_forms = t.length ? [...new Set(t)] : ['FULLTIME'];
+  }
+  if (body?.workStyles !== undefined) {
+    const t = v.strArray(body, 'workStyles', { label: 'Môi trường làm việc', maxItems: 5 });
+    if (!t.every((x) => WORK_STYLE_CODES.includes(x))) throw new HttpError(400, 'Môi trường làm việc không hợp lệ');
+    f.work_styles = [...new Set(t)];
+  }
+  if (body?.coverMediaId !== undefined) f.cover_media_id = body.coverMediaId ? v.int(body, 'coverMediaId', { label: 'Ảnh bìa', min: 1 }) : null;
+  if (body?.gallery !== undefined) {
+    if (!Array.isArray(body.gallery) || body.gallery.length > 24) throw new HttpError(400, 'Thư viện ảnh tối đa 24 ảnh');
+    f.gallery = body.gallery.map((g) => {
+      const id = Number(g?.id);
+      if (!Number.isInteger(id) || id < 1) throw new HttpError(400, 'Ảnh trong thư viện không hợp lệ');
+      return { id, caption: String(g.caption || '').trim().slice(0, 200) };
+    });
+  }
+  // Cán bộ sửa giới thiệu / cơ hội việc làm = nội dung đã được hoàn thiện -> bỏ dòng "mang tính tham khảo" (trừ khi chọn giữ).
+  if (f.profile_is_sample === undefined && (body?.description !== undefined || f.career_paths !== undefined)) f.profile_is_sample = false;
+  return f;
+}
+
+/** Ảnh gắn vào ngành phải có thật trong media_files. */
+async function assertMedia(mediaService, fields) {
+  if (!mediaService) return;
+  const ids = [fields.cover_media_id, ...(fields.gallery || []).map((g) => g.id)].filter(Boolean);
+  if (!ids.length) return;
+  const ok = await mediaService.existing(ids);
+  if (ids.some((id) => !ok.has(Number(id)))) throw new HttpError(400, 'Có ảnh không còn tồn tại – tải lại ảnh rồi lưu');
+}
+
+/** Cột JSONB nhận chuỗi JSON (pg chuyển mảng JS thành mảng Postgres, không phải JSON). */
+const JSONB_COLS = ['highlights', 'career_paths', 'skills', 'curriculum', 'gallery'];
+function jsonbify(fields) {
+  for (const k of JSONB_COLS) if (Array.isArray(fields[k])) fields[k] = JSON.stringify(fields[k]);
   return fields;
 }
 
@@ -129,6 +203,7 @@ function programFields(body) {
       tuition_note: v.str(p, 'tuitionNote', { label: `Ghi chú học phí ${name}`, max: 300 }),
       methods: v.str(p, 'methods', { label: `Phương thức xét tuyển ${name}`, max: 500 }),
       note: v.str(p, 'note', { label: `Ghi chú ${name}`, max: 500 }),
+      study_content: v.str(p, 'studyContent', { label: `Nội dung học ${name}`, max: 2000 }),
     };
     if (out.tuition_min !== null && out.tuition_max !== null && out.tuition_min > out.tuition_max) throw new HttpError(400, `Học phí ${name}: mức thấp nhất lớn hơn mức cao nhất`);
     return out;
@@ -177,7 +252,7 @@ function diff(before, after, keys) {
   }
   return out;
 }
-const PROGRAM_KEYS = ['quota_cs1', 'quota_cs2', 'quota_cs3', 'duration', 'tuition_min', 'tuition_max', 'tuition_note', 'methods', 'note'];
+const PROGRAM_KEYS = ['quota_cs1', 'quota_cs2', 'quota_cs3', 'duration', 'tuition_min', 'tuition_max', 'tuition_note', 'methods', 'note', 'study_content'];
 function programDiff(before = [], after = []) {
   const b = Object.fromEntries(before.map((p) => [p.level, p]));
   const a = Object.fromEntries(after.map((p) => [p.level, p]));
@@ -190,7 +265,7 @@ function programDiff(before = [], after = []) {
   return out;
 }
 
-module.exports = function adminMajorRoutes({ db, configService, levelService, feeService, quotaService, broadcast = () => {} }) {
+module.exports = function adminMajorRoutes({ db, configService, levelService, feeService, quotaService, mediaService = null, broadcast = () => {} }) {
   const r = express.Router();
   const year = () => configService.get('CURRENT_ADMISSION_YEAR');
 
@@ -218,6 +293,8 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
     const fields = majorFields(fac ? { ...req.body, faculty: fac } : req.body, { creating: true });
     const programs = programFields(req.body);
     const code = v.str(req.body, 'code', { label: 'Mã ngành', required: true, max: 30, pattern: MAJOR_CODE, patternMessage: 'Mã ngành chỉ gồm chữ, số, dấu chấm, gạch (2–30 ký tự)' });
+    await assertMedia(mediaService, fields);
+    jsonbify(fields);
     const major = await db.withTransaction(async (c) => {
       const created = await majorRepository.insert(c, {
         ...definedOnly(fields), code, occupation_code: v.str(req.body, 'occupationCode', { max: 30 }) || code, admission_year: year(),
@@ -236,6 +313,8 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
     const fields = majorFields(req.body);
     const programs = programFields(req.body);
     if (programs) delete fields.levels; // hệ tuyển sinh lấy theo bảng thông tin tuyển sinh
+    await assertMedia(mediaService, fields);
+    jsonbify(fields);
     const fac = scopedFaculty(req.user);
     if (fac && fields.faculty !== undefined && fields.faculty !== fac) throw new HttpError(403, 'Cán bộ Khoa không chuyển ngành sang khoa khác');
     const major = await db.withTransaction(async (c) => {
@@ -251,7 +330,9 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
       const saved = await savePrograms(c, code, programs);
       const after = await majorRepository.findByCodeForUpdate(c, code);
       const changes = diff(cur, after, ['name', 'faculty', 'description', 'state_support', 'enterprise_support', 'support_needs_verify', 'is_active', 'internal_note',
-        'quota_limit', 'quota_warn_at', 'support_mode', 'support_custom', 'recommend_priority', 'levels', 'tuition_per_month_min', 'tuition_per_month_max']);
+        'quota_limit', 'quota_warn_at', 'support_mode', 'support_custom', 'recommend_priority', 'levels', 'tuition_per_month_min', 'tuition_per_month_max',
+        'highlights', 'career_paths', 'skills', 'curriculum', 'facilities', 'salary_min', 'salary_max', 'job_placement', 'placement_note', 'training_forms', 'work_styles',
+        'cover_media_id', 'gallery', 'profile_is_sample']);
       await auditRepository.insert(c, { actorId: req.user.id, action: 'MAJOR_UPDATE', targetType: 'MAJOR', targetId: code, payload: { name: after.name, changes, programs: programDiff(programsBefore, saved) }, ip: req.ip });
       return { ...after, programs: saved };
     });

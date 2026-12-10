@@ -149,6 +149,7 @@
 
   const otpOn = () => cfg.OTP_REQUIRED !== false;
   const requireContact = () => cfg.APPOINTMENT_REQUIRE_CONTACT !== false;
+  const emailReq = () => requireContact() && cfg.APPOINTMENT_REQUIRE_EMAIL === true;
   const normPhone = (v) => String(v || '').replace(/[\s.-]/g, '').replace(/^\+84/, '0');
   const phoneOk = (v) => /^0\d{9}$/.test(normPhone(v));
 
@@ -159,7 +160,7 @@
     if (verified) return el('div', { class: 'otp-box otp-box--ok', id: 'otp-box' }, el('strong', {}, '✓ Số điện thoại đã được xác thực'), el('span', { class: 'small muted' }, ` (${state.otp.phone})`));
     const sent = state.otp.phone && state.otp.phone === normPhone(state.contact.contactPhone);
     return el('div', { class: 'otp-box', id: 'otp-box' },
-      el('p', { class: 'small mb-0' }, el('strong', {}, 'Xác thực số điện thoại: '), sent ? (state.otp.channel === 'ZALO' ? `mã 6 số đã gửi qua Zalo tới ${state.otp.phone} – mở Zalo để xem tin của Trường.` : `mã 6 số đã gửi tới ${state.otp.phone}.`) : (cfg.OTP_MODE === 'ZALO' || cfg.OTP_MODE === 'ZALO_SMS' ? 'bấm "Gửi mã OTP" để nhận mã qua Zalo.' : 'bấm "Gửi mã OTP" để nhận mã qua tin nhắn.')),
+      el('p', { class: 'small mb-0' }, el('strong', {}, 'Xác thực số điện thoại: '), sent ? (state.otp.channel === 'ZALO' ? `mã 6 số đã gửi qua Zalo tới ${state.otp.phone} – mở Zalo để xem tin của Trường.` : `mã 6 số đã gửi tới ${state.otp.phone}.`) : (cfg.OTP_MODE === 'ZALO' || cfg.OTP_MODE === 'ZALO_SMS' ? 'bấm "Gửi mã OTP" để nhận mã qua Zalo (tin của Trường gửi tới số điện thoại trên).' : 'bấm "Gửi mã OTP" để nhận mã qua tin nhắn.')),
       state.otp.demo && sent ? el('p', { class: 'note small mb-0' }, 'Chế độ chạy thử (chưa kết nối nhà mạng SMS) – mã của bạn: ', el('strong', {}, state.otp.demo)) : null,
       el('div', { class: 'otp-row' },
         el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'otp-send', id: 'otp-send' }, sent ? 'Gửi lại mã' : 'Gửi mã OTP'),
@@ -192,7 +193,7 @@
       el('div', { class: 'form-grid' },
         el('label', {}, el('span', {}, 'Họ và tên', star()), el('input', { name: 'contactName', maxlength: '100', autocomplete: 'name', required: req, value: c.contactName || '' })),
         el('label', {}, el('span', {}, 'Số điện thoại', star()), el('input', { name: 'contactPhone', inputmode: 'tel', maxlength: '15', autocomplete: 'tel', required: req, value: c.contactPhone || '', placeholder: '09xxxxxxxx' })),
-        el('label', {}, el('span', {}, 'Email', star()), el('input', { name: 'contactEmail', type: 'email', maxlength: '254', autocomplete: 'email', required: req, value: c.contactEmail || '' }))),
+        el('label', {}, el('span', {}, 'Email', emailReq() ? star() : el('span', { class: 'hint' }, ' (không bắt buộc)')), el('input', { name: 'contactEmail', type: 'email', maxlength: '254', autocomplete: 'email', required: emailReq(), value: c.contactEmail || '' }))),
       otpBlock(),
       el('label', {}, el('span', {}, 'Địa chỉ thường trú ', el('span', { class: 'hint' }, '(không bắt buộc)')),
         el('input', { name: 'contactAddress', maxlength: '300', autocomplete: 'street-address', value: c.contactAddress || '', placeholder: 'Số nhà, thôn/xóm, xã/phường, tỉnh/thành phố' })),
@@ -273,7 +274,7 @@
       const f = Object.fromEntries(new FormData(form));
       const consent = form.consent.checked;
       if (requireContact()) {
-        const miss = [!f.contactName?.trim() && 'họ tên', !f.contactPhone?.trim() && 'số điện thoại', !f.contactEmail?.trim() && 'email'].filter(Boolean);
+        const miss = [!f.contactName?.trim() && 'họ tên', !f.contactPhone?.trim() && 'số điện thoại', emailReq() && !f.contactEmail?.trim() && 'email'].filter(Boolean);
         if (miss.length) { toast(`Vui lòng nhập ${miss.join(', ')}`, 'error'); return; }
         if (!consent) { toast('Vui lòng tích ô đồng ý dùng thông tin liên hệ', 'error'); return; }
       }

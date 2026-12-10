@@ -82,7 +82,10 @@ function createHandoffService({ db, configService, broadcast, classifier }) {
   }
 
   async function detail(id) {
-    const { rows } = await db.query('SELECT * FROM handoff_requests WHERE id = ?', [id]);
+    const { rows } = await db.query(
+      `SELECT h.*, cc.full_name AS card_name, rc.full_name AS requested_card_name, mj.name AS major_name
+         FROM handoff_requests h LEFT JOIN contact_cards cc ON cc.id = h.contact_card_id
+         LEFT JOIN contact_cards rc ON rc.id = h.requested_card_id LEFT JOIN majors mj ON mj.code = h.major_code WHERE h.id = ?`, [id]);
     if (!rows[0]) throw new HttpError(404, 'Không tìm thấy yêu cầu');
     return { ...rows[0], context: await handoffRepository.contextMessages(db, rows[0].session_id) };
   }

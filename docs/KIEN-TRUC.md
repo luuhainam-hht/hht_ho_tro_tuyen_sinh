@@ -90,3 +90,17 @@ Mọi chuyển trạng thái đi theo cùng một trình tự: `withTransaction`
 - **Giới hạn tần suất** (`rateLimits.js`): `limits.chat` = [`chatIp` 200/phút/IP, `chatSession` 12/phút/(IP + sessionId)]; `api` 600/phút/IP.
 - **Lọc câu dò bí mật** (`securityGuard.detectSecretProbe`): danh từ "học thuật" (cơ sở dữ liệu, mã nguồn, lỗ hổng, SQL injection…) được bỏ qua khi câu hỏi nói về việc học (`STUDY_CONTEXT`) và không nhắm vào hệ thống/website của Trường (`SYSTEM_TARGET`). Mật khẩu, khóa API, token, chuỗi kết nối, file .env luôn bị chặn.
 - **Mặc định an toàn**: `KB_AUTO_PUBLISH`, `AI_WEB_GENERAL_ENABLED`, `MINDTEK_ENABLED`, `RAG_ALL_YEARS` = false; migration `2026-11-24-safe-defaults-for-production` chỉ đổi dòng có `updated_by IS NULL`.
+
+
+## Nâng cấp 12/2026: nội dung sửa được, tin tức, lộ trình, khảo sát 2 tầng, tư vấn với cán bộ
+
+- **Nội dung trang** (`site_contents`, `services/siteContentService.js`, mặc định ở `constants/siteContentDefaults.js`): `/api/meta` trả `content`; phần tử HTML có `data-cms="khóa"` được `common.js` thay chữ (textContent, không innerHTML), lưu bản gần nhất ở localStorage để không nháy chữ. Trang `thanh-vien.html` cố ý không có khóa nào. Sửa xong phát `SITE_CONTENT_UPDATED` cho các bản chạy khác.
+- **Ảnh** (`media_files` BYTEA ≤ 800 KB, `/api/media/:id` cache 1 năm): trình duyệt xoay EXIF + thu nhỏ trước khi gửi; máy chủ kiểm tra chữ ký tệp.
+- **Ngành**: cột mới `highlights, curriculum, facilities, salary_min/max, job_placement, placement_note, training_forms, cover_media_id, gallery`; `major_programs.study_content`. Trang chi tiết ngành chia tab (Tổng quan, Tuyển sinh – mỗi hệ một tab, Học phí, Chương trình học, Lộ trình, Hình ảnh, Hồ sơ); trợ lý đọc các trường mới qua tri thức sống.
+- **Lộ trình học tập** (`/api/handbook/roadmap`, `public/js/roadmapTree.js`): cây vẽ từ dưới lên theo `admission_levels.education_levels` (đầu vào) và `next_levels` (học tiếp), nối Liên thông ĐH và việc làm; đường nối SVG theo vị trí thật.
+- **Tin tức** (`news_posts`, `/api/news`): DRAFT/PUBLISHED/HIDDEN, ghim, hẹn giờ; nội dung là văn bản có cú pháp đơn giản, dựng DOM an toàn (`hht.richText`); tin đã đăng nằm trong tri thức sống và `v_kb_version`.
+- **Khảo sát 2 tầng** (`services/surveyService.js`, `/api/recommend/survey`): hàm chấm điểm thuần `scoreSurvey`; bảng hỏi sửa được lưu ở `site_contents['recommend.survey']`, ghép với khung mặc định (`mergeSurvey`) để mã chấm điểm không bị đổi. Bài Holland cũ vẫn ở `?mode=holland`.
+- **Tư vấn với cán bộ** (`services/consultService.js`, `/api/consult`): `contact_cards.consult_*` + `handoff_requests.channel/contact_card_id/requested_card_id/level/major_code/assign_note`. Chọn cán bộ bằng hàm thuần `pickAdvisor` trong transaction khóa các thẻ (`FOR UPDATE`) → không vượt mức khi gửi đồng thời.
+- **Báo cáo lãnh đạo** (`analyticsService.leaderReport`, `/api/admin/reports/leader`).
+- **Zalo OA**: App ID (`system_configs.ZALO_APP_ID`) + App Secret (mã hóa, `integration_tokens.zalo_app_secret`) nhập trên trang quản trị, ưu tiên hơn biến môi trường. Email khi đặt lịch không bắt buộc (`APPOINTMENT_REQUIRE_EMAIL`).
+- Quyền mới: `NEWS_MANAGE`, `SITE_CONTENT`, `MEDIA_UPLOAD`, `CONSULT_MANAGE`, `LEADER_REPORT` (`constants/roles.js`).

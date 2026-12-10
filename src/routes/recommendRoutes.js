@@ -5,8 +5,13 @@ const ah = require('../utils/asyncHandler');
 const { HttpError } = require('../utils/httpError');
 const recommendationRepository = require('../repositories/recommendationRepository');
 
-module.exports = function recommendRoutes({ db, recommendService, visitorHash, limits }) {
+module.exports = function recommendRoutes({ db, recommendService, surveyService, visitorHash, limits }) {
   const r = express.Router();
+  // Khảo sát 2 tầng (trang Gợi ý ngành): stage 1 = định hướng nhóm ngành, stage 2 = chốt ngành và hệ học.
+  r.get('/survey', ah(async (_req, res) => res.json(await surveyService.questionnaire())));
+  r.post('/survey', limits.recommend, ah(async (req, res) => res.json(await surveyService.recommend({
+    answers: req.body?.answers, stage: req.body?.stage === 2 ? 2 : 1, visitorHash: visitorHash(req),
+  }))));
   r.get('/questionnaire', ah(async (_req, res) => res.json(await recommendService.questionnaire())));
   r.post('/', limits.recommend, ah(async (req, res) => {
     res.json(await recommendService.recommend({

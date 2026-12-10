@@ -11,7 +11,7 @@ const ORDER = new Map(CONFIG_DEFAULTS.map((d, i) => [d.key, i]));
 
 const STRING_MAX_LENGTH = 2000;
 // Tham số chuỗi được phép để trống (tùy chọn).
-const EMPTY_ALLOWED = new Set(['AI_EXTRA_INSTRUCTIONS', 'LLM_FALLBACK_MODEL', 'GROQ_FALLBACK_MODEL', 'SMS_GATEWAY_URL', 'SMS_GATEWAY_BODY', 'ZALO_OA_URL']);
+const EMPTY_ALLOWED = new Set(['AI_EXTRA_INSTRUCTIONS', 'LLM_FALLBACK_MODEL', 'GROQ_FALLBACK_MODEL', 'SMS_GATEWAY_URL', 'SMS_GATEWAY_BODY', 'ZALO_OA_URL', 'ZALO_APP_ID', 'ZALO_ZNS_TEMPLATE_ID', 'ZALO_ZNS_EXTRA_DATA', 'ZALO_ZNS_REMIND_TEMPLATE_ID']);
 
 function normalizeByType(row, raw) {
   const input = String(raw ?? '').trim();

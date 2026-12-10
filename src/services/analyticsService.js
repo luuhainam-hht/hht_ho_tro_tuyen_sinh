@@ -212,7 +212,84 @@ function createAnalyticsService({ db, configService, llm = null, logger = consol
     return value;
   }
 
-  return { summary, unanswered, missingDocs, exportXlsx, aiInsights };
+  /**
+   * Báo cáo lãnh đạo: chỉ số kỳ đang xem so với kỳ liền trước cùng độ dài, phễu tuyển sinh, hồ sơ theo ngành/khoa
+   * so với chỉ tiêu, hiệu suất cán bộ tư vấn, tin tức được đọc nhiều.
+   */
+  async function leaderReport(opts) {
+    const { from, to } = range(opts);
+    const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) + 1;
+    const prevTo = addDays(from, -1);
+    const prevFrom = addDays(prevTo, -(days - 1));
+    const day = (col) => `(${col} AT TIME ZONE ${TZ})::date BETWEEN ?::date AND ?::date`;
+    async function kpis(f, t) {
+      const p = [f, t];
+      const q = (sql) => db.query(sql, p).then((r) => r.rows[0].n).catch(() => 0);
+      const [sessions, questions, surveys, consults, booked, attended, noShow] = await Promise.all([
+        q(`SELECT COUNT(*)::int AS n FROM chat_sessions WHERE ${day('started_at')}`),
+        q(`SELECT COUNT(*)::int AS n FROM chat_messages WHERE role = 'USER' AND ${day('created_at')}`),
+        q(`SELECT COUNT(*)::int AS n FROM recommendation_sessions WHERE ${day('created_at')}`),
+        q(`SELECT COUNT(*)::int AS n FROM handoff_requests WHERE ${day('created_at')}`),
+        q(`SELECT COUNT(*)::int AS n FROM appointments WHERE ${day('created_at')}`),
+        q(`SELECT COUNT(*)::int AS n FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id WHERE a.status IN ('CHECKED_IN', 'COMPLETED') AND s.slot_date BETWEEN ?::date AND ?::date`),
+        q(`SELECT COUNT(*)::int AS n FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id WHERE a.status = 'NO_SHOW' AND s.slot_date BETWEEN ?::date AND ?::date`),
+      ]);
+      return { sessions, questions, surveys, consults, booked, attended, noShow };
+    }
+    const year = configService.get('CURRENT_ADMISSION_YEAR');
+    const [cur, prev, byMajor, advisors, handoff, news, daily, channels] = await Promise.all([
+      kpis(from, to), kpis(prevFrom, prevTo),
+      db.query(`SELECT m.code, m.name, m.faculty,
+                       COALESCE(m.quota_limit, (SELECT SUM(COALESCE(p.quota_cs1,0) + COALESCE(p.quota_cs2,0) + COALESCE(p.quota_cs3,0)) FROM major_programs p WHERE p.major_code = m.code), 0)::int AS quota,
+                       COUNT(a.id) FILTER (WHERE a.status <> 'CANCELLED')::int AS booked_total,
+                       COUNT(a.id) FILTER (WHERE a.status IN ('CHECKED_IN', 'COMPLETED'))::int AS attended_total,
+                       COUNT(a.id) FILTER (WHERE ${day('a.created_at')})::int AS booked_period
+                  FROM majors m LEFT JOIN appointments a ON a.major_code = m.code
+                 WHERE m.is_active AND m.admission_year = ? GROUP BY m.code ORDER BY booked_total DESC, m.name`, [from, to, year]),
+      db.query(`SELECT cc.id, cc.full_name, cc.consult_capacity, cc.consult_levels,
+                       COUNT(h.id) FILTER (WHERE h.status IN ('NEW', 'ASSIGNED'))::int AS open,
+                       COUNT(h.id) FILTER (WHERE ${day('h.created_at')})::int AS received,
+                       COUNT(h.id) FILTER (WHERE h.answered_at IS NOT NULL AND ${day('h.answered_at')})::int AS answered,
+                       ROUND(AVG(EXTRACT(EPOCH FROM (h.answered_at - h.created_at)) / 3600) FILTER (WHERE h.answered_at IS NOT NULL AND ${day('h.answered_at')})::numeric, 1)::float AS avg_hours
+                  FROM contact_cards cc LEFT JOIN handoff_requests h ON h.contact_card_id = cc.id
+                 WHERE cc.consult_enabled GROUP BY cc.id ORDER BY cc.order_no, cc.id`, [from, to, from, to, from, to]).catch(() => ({ rows: [] })),
+      db.query(`SELECT COUNT(*) FILTER (WHERE status IN ('NEW','ASSIGNED'))::int AS backlog,
+                       COUNT(*) FILTER (WHERE status IN ('NEW','ASSIGNED') AND created_at < now() - interval '24 hours')::int AS overdue,
+                       COUNT(*) FILTER (WHERE status IN ('NEW','ASSIGNED') AND contact_card_id IS NULL)::int AS unassigned
+                  FROM handoff_requests`),
+      db.query(`SELECT slug, title, views, published_at FROM news_posts WHERE status = 'PUBLISHED' ORDER BY views DESC, published_at DESC LIMIT 5`).catch(() => ({ rows: [] })),
+      db.query(`SELECT to_char(d::date, 'YYYY-MM-DD') AS day,
+                       (SELECT COUNT(*)::int FROM appointments a WHERE (a.created_at AT TIME ZONE ${TZ})::date = d::date) AS booked,
+                       (SELECT COUNT(*)::int FROM handoff_requests h WHERE (h.created_at AT TIME ZONE ${TZ})::date = d::date) AS consults,
+                       (SELECT COUNT(*)::int FROM recommendation_sessions r WHERE (r.created_at AT TIME ZONE ${TZ})::date = d::date) AS surveys
+                  FROM generate_series(?::date, ?::date, interval '1 day') d`, [from, to]),
+      db.query(`SELECT channel, COUNT(*)::int AS n FROM handoff_requests WHERE ${day('created_at')} GROUP BY 1`, [from, to]).catch(() => ({ rows: [] })),
+    ]);
+    const change = (a, b) => (b ? Math.round(((a - b) / b) * 1000) / 10 : (a ? null : 0));
+    const facMap = new Map();
+    for (const m of byMajor.rows) {
+      const f = facMap.get(m.faculty) || { faculty: m.faculty, quota: 0, booked: 0, attended: 0, majors: 0 };
+      f.quota += m.quota; f.booked += m.booked_total; f.attended += m.attended_total; f.majors += 1;
+      facMap.set(m.faculty, f);
+    }
+    return {
+      range: { from, to, days }, previous: { from: prevFrom, to: prevTo },
+      kpis: Object.fromEntries(Object.keys(cur).map((k) => [k, { value: cur[k], previous: prev[k], change: change(cur[k], prev[k]) }])),
+      funnel: [
+        { key: 'sessions', label: 'Lượt trò chuyện với trợ lý', n: cur.sessions },
+        { key: 'surveys', label: 'Làm khảo sát gợi ý ngành', n: cur.surveys },
+        { key: 'consults', label: 'Đăng ký tư vấn / gửi câu hỏi cho cán bộ', n: cur.consults },
+        { key: 'booked', label: 'Đặt lịch nộp hồ sơ', n: cur.booked },
+        { key: 'attended', label: 'Đến nộp hồ sơ', n: cur.attended },
+      ],
+      majors: byMajor.rows.map((m) => ({ ...m, fill: m.quota ? Math.round((m.booked_total / m.quota) * 1000) / 10 : null })),
+      faculties: [...facMap.values()].map((f) => ({ ...f, fill: f.quota ? Math.round((f.booked / f.quota) * 1000) / 10 : null })).sort((a, b) => b.booked - a.booked),
+      advisors: advisors.rows.map((a) => ({ id: Number(a.id), name: a.full_name, capacity: a.consult_capacity, levels: a.consult_levels, open: a.open, received: a.received, answered: a.answered, avgHours: a.avg_hours })),
+      handoff: handoff.rows[0], topNews: news.rows, daily: daily.rows, consultChannels: channels.rows,
+    };
+  }
+
+  return { summary, unanswered, missingDocs, exportXlsx, aiInsights, leaderReport };
 }
 
 module.exports = { createAnalyticsService, clusterQuestions };

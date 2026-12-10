@@ -119,7 +119,8 @@ function createLiveKnowledge({ db, configService, logger = console }) {
     const today = vnToday();
     const [{ rows: majors }, { rows: items }, programsByMajor] = await Promise.all([
       db.query(`SELECT code, name, faculty, levels, duration, tuition_per_month_min, tuition_per_month_max, state_support, enterprise_support,
-                       support_needs_verify, quota_9plus_cs1, quota_9plus_cs2, description, support_mode, support_custom
+                       support_needs_verify, quota_9plus_cs1, quota_9plus_cs2, description, support_mode, support_custom,
+                       career_paths, highlights, salary_min, salary_max, job_placement, placement_note, curriculum, skills
                   FROM majors WHERE is_active AND admission_year = ? ORDER BY faculty, name`, [year]),
       db.query(`SELECT kind, audience, code, title, detail, is_mandatory, copy_type, quantity, date_from, date_to, order_no
                   FROM admission_items WHERE is_active AND admission_year = ? ORDER BY kind, audience, order_no, id`, [year]),
@@ -146,6 +147,12 @@ function createLiveKnowledge({ db, configService, logger = console }) {
           m.quota_9plus_cs1 || m.quota_9plus_cs2 ? `Chỉ tiêu hệ 9+: ${[m.quota_9plus_cs1 ? `Cơ sở 1: ${m.quota_9plus_cs1}` : null, m.quota_9plus_cs2 ? `Cơ sở 2: ${m.quota_9plus_cs2}` : null].filter(Boolean).join('; ')}.` : null,
         ]),
         m.description ? `Giới thiệu: ${m.description}` : null,
+        Array.isArray(m.highlights) && m.highlights.length ? `Điểm nổi bật: ${m.highlights.join('; ')}.` : null,
+        Array.isArray(m.career_paths) && m.career_paths.length ? `Cơ hội việc làm sau tốt nghiệp: ${m.career_paths.join('; ')}.` : null,
+        Array.isArray(m.skills) && m.skills.length ? `Kỹ năng đạt được: ${m.skills.join('; ')}.` : null,
+        Array.isArray(m.curriculum) && m.curriculum.length ? `Chương trình học: ${m.curriculum.join('; ')}.` : null,
+        m.salary_max ? `Thu nhập khởi điểm tham khảo: ${m.salary_min ? `${money(m.salary_min)} – ` : 'đến '}${money(m.salary_max)}/tháng.` : null,
+        m.job_placement ? `Doanh nghiệp tuyển dụng ngay sau tốt nghiệp${m.placement_note ? `: ${m.placement_note}` : ''}.` : null,
       ].filter(Boolean);
       add(`Ngành học › ${m.name}`, lines.join('\n'), `/nganh-chi-tiet.html?code=${encodeURIComponent(m.code)}`);
     }
@@ -237,6 +244,16 @@ function createLiveKnowledge({ db, configService, logger = console }) {
       ...contacts.map((i) => `- ${i.audience} – ${i.title}: ${i.detail}`),
     ].filter(Boolean);
     if (contactLines.length) add('Liên hệ tuyển sinh', `Thông tin liên hệ tuyển sinh của ${cfg('SCHOOL_NAME') || 'Nhà trường'}:\n${contactLines.join('\n')}`, '/lien-he.html');
+
+    // 9) Tin tức tuyển sinh đã đăng (Phòng Tuyển sinh đăng ở Quản trị › Tin tức tuyển sinh)
+    const { rows: news } = await db.query(
+      `SELECT slug, title, summary, body, published_at FROM news_posts WHERE status = 'PUBLISHED' AND published_at <= now()
+        ORDER BY is_pinned DESC, published_at DESC LIMIT 30`,
+    ).catch(() => ({ rows: [] }));
+    for (const n of news) {
+      const body = String(n.body || '').replace(/\[\[anh:[^\]]*\]\]/g, '').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1 ($2)').replace(/^#+\s*/gm, '').slice(0, 1800);
+      add(`Tin tức tuyển sinh › ${n.title}`, `Tin đăng ngày ${fmtDate(n.published_at)}: ${n.title}.\n${n.summary || ''}\n${body}`.trim(), `/tin-tuc-chi-tiet.html?slug=${encodeURIComponent(n.slug)}`);
+    }
 
     return out.map((c, i) => {
       const content = c.content;

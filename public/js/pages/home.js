@@ -28,6 +28,7 @@
     if (!items.length) {
       list.replaceChildren(el('li', {}, 'Hiện không có đợt nào đang mở. Theo dõi thông báo tuyển sinh năm tới hoặc gọi hotline.'));
       $('#board-title').textContent = 'Lịch tuyển sinh';
+      $('#board-title').removeAttribute('data-cms');
       return;
     }
     list.replaceChildren(...items.map((s) => el('li', {},
@@ -36,17 +37,41 @@
       el('span', { class: 'small muted' }, `${s.audience} · ${s.detail}`))));
   }
 
+  /** Nút câu hỏi nhanh + thẻ lối tắt lấy theo Nội dung trang web (Phòng Tuyển sinh sửa). */
+  function renderEditable() {
+    const chips = hht.contentLines('home.hero.chips');
+    if (chips.length) $('#hero-chips').replaceChildren(...chips.map((q) => el('button', { class: 'chip', type: 'button', 'data-action': 'ask' }, q)));
+    const cards = hht.contentLines('home.paths').map((l) => l.split('|').map((x) => x.trim())).filter((x) => x[0]);
+    if (cards.length) {
+      $('#home-paths').replaceChildren(...cards.map(([title, desc, href]) => el('a', { class: 'path', href: href || '#' }, el('strong', {}, title), desc ? el('span', {}, desc) : null)));
+      $('#home-paths').style.setProperty('--paths', String(Math.min(cards.length, 4)));
+    }
+  }
+  renderEditable();
+  document.addEventListener('hht:content', renderEditable);
+
+  /** Tin tuyển sinh mới nhất (3 tin) – ẩn cả khối khi chưa có tin nào. */
+  async function loadNews() {
+    try {
+      const { items } = await apiClient.get('/api/news?size=3');
+      if (!items.length) return;
+      $('#home-news').replaceChildren(...items.map(hhtNews.card));
+      $('#home-news-section').classList.remove('hidden');
+    } catch { /* bỏ qua: trang chủ vẫn dùng được khi chưa có bảng tin */ }
+  }
+
   async function load() {
     try {
       const [ov, guide, majors] = await Promise.all([
         apiClient.get('/api/handbook/overview'), apiClient.get('/api/handbook/guide'), apiClient.get('/api/handbook/majors'),
       ]);
       renderBoard(ov);
+      const facts = hht.contentLines('home.hero.facts', 'Trường công lập trực thuộc UBND TP Hà Nội\nXét tuyển, không thi đầu vào');
       $('#hero-facts').replaceChildren(
-        el('span', {}, 'Trường công lập trực thuộc UBND TP Hà Nội'),
+        facts[0] ? el('span', {}, facts[0]) : null,
         el('span', {}, el('strong', {}, String(ov.majorCount)), ' ngành, nghề trong cẩm nang'),
         el('span', {}, el('strong', {}, String(ov.faculties.length)), ' khoa đào tạo'),
-        el('span', {}, 'Xét tuyển, không thi đầu vào'));
+        ...facts.slice(1).map((f) => el('span', {}, f)));
       $('#steps').replaceChildren(...guide.steps.map((s) => el('li', {}, el('h3', {}, s.title), el('p', {}, s.detail))));
       const siteCfg = (await hht.meta().catch(() => ({}))).config || {};
       const groups = new Map();
@@ -64,4 +89,5 @@
     void fmtDate;
   }
   load();
+  loadNews();
 })();

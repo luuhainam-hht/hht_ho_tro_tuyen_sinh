@@ -65,7 +65,12 @@ test('sinh khung giờ theo cấu hình, idempotent', async () => {
 test('đặt lịch: nhận mã, checklist thiếu được ghi lại, không lộ liên hệ qua kênh công khai', async () => {
   const slot = await insertSlot(addDays(vnToday(), 3), '07:00', 5);
   await book(slot, { contactPhone: '0912345678', consent: false }).expect(400); // có liên hệ mà chưa đồng ý
-  await book(slot, { contactEmail: null }).expect(400); // thiếu email (bắt buộc)
+  // Email mặc định KHÔNG bắt buộc (chỉ họ tên + SĐT); bật APPOINTMENT_REQUIRE_EMAIL thì thiếu email bị từ chối.
+  await ctx.c.configService.update('APPOINTMENT_REQUIRE_EMAIL', 'true', { actorId: null, ip: null });
+  await book(slot, { contactEmail: null }).expect(400);
+  await ctx.c.configService.update('APPOINTMENT_REQUIRE_EMAIL', 'false', { actorId: null, ip: null });
+  await book(slot, { contactName: null }).expect(400); // thiếu họ tên
+  await book(slot, { contactPhone: null }).expect(400); // thiếu SĐT
   const r = await book(slot, { contactName: 'Nguyễn Văn An', contactPhone: '0912345678', consent: true }).expect(201);
   assert.match(r.body.code, /^HS-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
   assert.ok(r.body.checklist.missingMandatory.some((m) => m.code === 'CCCD'));

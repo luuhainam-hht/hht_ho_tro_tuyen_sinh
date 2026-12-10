@@ -27,7 +27,14 @@ function publicQuota(q) {
   return { status: q.status, remaining: q.status === 'OK' ? null : q.remaining, limit: q.limit };
 }
 
-function createHandbookService({ db, configService, feeService = null, quotaService = null }) {
+const mediaUrl = (id) => (id ? `/api/media/${id}` : null);
+/** Ảnh của ngành: id ảnh -> URL công khai (bỏ mục hỏng). */
+function withMedia(m) {
+  const gallery = (Array.isArray(m.gallery) ? m.gallery : []).filter((g) => g && g.id).map((g) => ({ id: Number(g.id), url: mediaUrl(g.id), caption: g.caption || '' }));
+  return { ...m, cover_url: mediaUrl(m.cover_media_id), gallery };
+}
+
+function createHandbookService({ db, configService, feeService = null, quotaService = null, siteContentService = null }) {
   const year = () => configService.get('CURRENT_ADMISSION_YEAR');
 
   async function listMajors({ level = null, faculty = null, q = null, support = null } = {}) {
@@ -42,7 +49,7 @@ function createHandbookService({ db, configService, feeService = null, quotaServ
       const st = await quotaService.statusMap(rows.map((m) => m.code));
       for (const m of rows) m.quota_status = publicQuota(st.get(m.code));
     }
-    return rows;
+    return rows.map((m) => ({ ...m, cover_url: mediaUrl(m.cover_media_id) }));
   }
 
   async function majorDetail(code) {
@@ -60,7 +67,7 @@ function createHandbookService({ db, configService, feeService = null, quotaServ
       feeService ? feeService.forMajor(code) : null,
       quotaService ? quotaService.statusOf(code) : null,
     ]);
-    return { ...m, related, programs, items, fees, quota_status: publicQuota(quota) };
+    return { ...withMedia(m), related, programs, items, fees, quota_status: publicQuota(quota) };
   }
 
   async function checklist({ audience, majorCode = null }) {
@@ -121,11 +128,36 @@ function createHandbookService({ db, configService, feeService = null, quotaServ
   const activeLevels = () => LEVEL_LIST.filter((l) => l.isActive !== false);
   const meta = () => ({
     levels: Object.fromEntries(activeLevels().map((l) => [l.code, LEVELS[l.code]])),
-    levelList: activeLevels().map(({ code, abbr, shortName, name, description }) => ({ code, abbr, shortName, name, description })), audiences: AUDIENCES, topics: TOPICS, copyTypes: COPY_TYPES, config: configService.getPublic(), admissionYear: year() });
+    levelList: activeLevels().map(({ code, abbr, shortName, name, description, educationLevels, nextLevels }) => ({ code, abbr, shortName, name, description, educationLevels, nextLevels: nextLevels || [] })),
+    audiences: AUDIENCES, topics: TOPICS, copyTypes: COPY_TYPES, config: configService.getPublic(), admissionYear: year(),
+    content: siteContentService ? siteContentService.publicMap() : {} });
+
+  /**
+   * Dữ liệu vẽ cây lộ trình học tập (trang Lộ trình + tab "Lộ trình" của ngành):
+   * hệ (trình độ đầu vào được học, hệ học tiếp, thời gian học) + nếu chọn ngành: thời gian, nội dung học từng hệ, nghề nghiệp.
+   */
+  async function roadmap({ majorCode = null } = {}) {
+    const levels = activeLevels().map((l) => ({ code: l.code, abbr: l.abbr, shortName: l.shortName, name: l.name, description: l.description || '', educationLevels: l.educationLevels || [], nextLevels: l.nextLevels || [] }));
+    const { rows: dur } = await db.query('SELECT level, mode() WITHIN GROUP (ORDER BY duration) AS d FROM major_programs WHERE duration IS NOT NULL GROUP BY level');
+    const typical = Object.fromEntries(dur.map((r) => [r.level, r.d]));
+    let major = null;
+    if (majorCode) {
+      const m = await majorRepository.findByCode(db, majorCode);
+      if (!m) throw new HttpError(404, 'Không tìm thấy ngành');
+      const programs = await majorProgramRepository.listByMajor(db, majorCode);
+      major = {
+        code: m.code, name: m.name, faculty: m.faculty, levels: m.levels, careerPaths: m.career_paths || [], salaryMin: m.salary_min, salaryMax: m.salary_max,
+        jobPlacement: m.job_placement, placementNote: m.placement_note || '',
+        programs: programs.map((p) => ({ level: p.level, duration: p.duration, studyContent: p.study_content || '', methods: p.methods || '' })),
+      };
+    }
+    const { rows: majors } = await db.query('SELECT code, name, faculty, levels FROM majors WHERE is_active AND admission_year = ? AND cardinality(levels) > 0 ORDER BY faculty, name', [year()]);
+    return { levels: levels.map((l) => ({ ...l, typicalDuration: typical[l.code] || null })), major, majors };
+  }
 
   const commonFees = () => (feeService ? feeService.common() : { items: [], total: 0, payable: [], reductions: [] });
 
-  return { commonFees, listMajors, majorDetail, checklist, schedule, contacts, guideSteps, info, faqByTopic, sources, overview, meta };
+  return { commonFees, listMajors, majorDetail, checklist, schedule, contacts, guideSteps, info, faqByTopic, sources, overview, meta, roadmap };
 }
 
 module.exports = { createHandbookService, scheduleStatus };

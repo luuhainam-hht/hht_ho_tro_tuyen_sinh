@@ -116,9 +116,10 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
       audience, majorCode = null, slotId, confirmedDocCodes = [], contactName = null, contactPhone = null, contactEmail = null, contactAddress = null,
       consent = false, visitorHash, otpToken = null,
     } = input;
-    // Liên hệ bắt buộc: họ tên, SĐT (xác thực OTP), email; địa chỉ thường trú không bắt buộc.
+    // Liên hệ bắt buộc: họ tên, SĐT (xác thực OTP); email chỉ bắt buộc khi bật APPOINTMENT_REQUIRE_EMAIL; địa chỉ không bắt buộc.
     if (configService.getOr('APPOINTMENT_REQUIRE_CONTACT', true)) {
-      const miss = [!contactName && 'họ tên', !contactPhone && 'số điện thoại', !contactEmail && 'email'].filter(Boolean);
+      const needEmail = configService.getOr('APPOINTMENT_REQUIRE_EMAIL', false) === true;
+      const miss = [!contactName && 'họ tên', !contactPhone && 'số điện thoại', needEmail && !contactEmail && 'email'].filter(Boolean);
       if (miss.length) throw new HttpError(400, `Vui lòng nhập ${miss.join(', ')}`);
       if (consent !== true) throw new HttpError(400, 'Bạn cần đồng ý cho nhà trường dùng thông tin liên hệ để nhắc lịch');
     }

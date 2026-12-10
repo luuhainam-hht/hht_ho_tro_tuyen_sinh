@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tin tức tuyển sinh – Tuyển sinh HHT</title>
+  <meta name="description" content="Thông báo tuyển sinh, sự kiện, học bổng, hướng nghiệp của Trường Cao đẳng Công nghệ cao Hà Nội.">
+  <meta name="theme-color" content="#c8102e">
+  <link rel="icon" href="/img/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/img/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/fonts/be-vietnam-pro-vietnamese-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/be-vietnam-pro-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/be-vietnam-pro-vietnamese-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/be-vietnam-pro-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/app.css?v=20261210a">
+</head>
+<body>
+  <div data-layout="header"></div>
+  <main id="main">
+    <section class="page-head"><div class="wrap"><p class="crumbs"><a href="/">Trang chủ</a> / Tin tức</p>
+      <h1 data-cms="tin-tuc.title">Tin tức tuyển sinh</h1>
+      <p class="lede" data-cms="tin-tuc.lede">Thông báo, sự kiện, học bổng và hướng nghiệp mới nhất từ Trung tâm Tuyển sinh.</p>
+    </div></section>
+    <section class="section"><div class="wrap">
+      <form class="news-toolbar" data-action="news-search" role="search">
+        <div class="tabs tabs--pill" id="news-cats" role="tablist" aria-label="Chuyên mục"></div>
+        <span class="ask ask--bordered news-search">
+          <label class="visually-hidden" for="news-q">Tìm tin</label>
+          <input id="news-q" name="q" placeholder="Tìm tin tức" autocomplete="off" maxlength="100">
+          <button class="btn btn--primary" type="submit">Tìm</button>
+        </span>
+      </form>
+      <div class="news-grid" id="news-list" aria-live="polite"><p class="muted">Đang tải tin tức…</p></div>
+      <nav class="pager" id="news-pager" aria-label="Phân trang"></nav>
+    </div></section>
+  </main>
+  <div data-layout="footer"></div>
+  <script src="/js/apiClient.js?v=20261210a"></script>
+  <script src="/js/actionDelegate.js?v=20261210a"></script>
+  <script src="/js/common.js?v=20261210a"></script>
+  <script src="/js/news.js?v=20261210a"></script>
+  <script src="/js/pages/news.js?v=20261210a"></script>
+</body>
+</html>

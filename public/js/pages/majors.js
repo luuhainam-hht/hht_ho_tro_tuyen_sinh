@@ -103,6 +103,7 @@
     history.replaceState(null, '', q.toString() ? `?${q}` : location.pathname);
     const { majors } = await apiClient.get(`/api/handbook/majors?${q}`);
     $('#major-count').textContent = `${majors.length} ngành phù hợp bộ lọc`;
+    renderFacultyTabs();
     const rows = majors.map((m) => el('tr', {},
       el('td', { class: 'name-cell' }, el('a', { href: `/nganh-chi-tiet.html?code=${encodeURIComponent(m.code)}` }, m.name),
         quotaTag(m.quota_status),
@@ -121,6 +122,16 @@
     return null;
   }
 
+  /** Tab khoa phía trên bảng: bấm một khoa để bảng chỉ còn ngành của khoa đó (đỡ phải lướt cả danh sách dài). */
+  let facultyList = [];
+  function renderFacultyTabs() {
+    const cur = form.faculty.value;
+    const all = [{ faculty: '', n: facultyList.reduce((s, f) => s + f.n, 0) }, ...facultyList];
+    $('#faculty-tabs').replaceChildren(...all.map((f) => el('button', {
+      type: 'button', role: 'tab', class: 'tab', 'aria-selected': String(f.faculty === cur), 'data-action': 'faculty-tab', 'data-value': f.faculty,
+    }, f.faculty ? f.faculty : 'Tất cả khoa', el('span', { class: 'tab-count' }, String(f.n)))));
+  }
+
   async function init() {
     const meta = await hht.meta();
     if (meta.levelList?.length) LEVEL_COLS = meta.levelList.map((l) => ({ code: l.code, short: l.abbr, long: l.name }));
@@ -130,11 +141,13 @@
     for (const [k, v] of Object.entries(meta.levels)) form.level.append(el('option', { value: k }, v));
     const { faculties } = await apiClient.get('/api/handbook/overview');
     for (const f of faculties) form.faculty.append(el('option', { value: f.faculty }, f.faculty));
+    facultyList = faculties;
     const p = params();
     for (const k of ['q', 'level', 'faculty', 'support']) if (p.get(k)) form[k].value = p.get(k);
     form.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load().catch((e) => toast(e.message, 'error')), 250); });
     actionDelegate.register({
       'filter-majors': () => load(),
+      'faculty-tab': (b) => { form.faculty.value = b.dataset.value; load().catch((e) => toast(e.message, 'error')); },
       explain: (b) => openChat({ explain: `${b.dataset.kind}:${b.dataset.code}` }),
     });
     await load();

@@ -107,9 +107,10 @@
           c.phone ? el('a', { class: 'person-phone', href: telHref(c.phone) }, c.phoneDisplay || c.phone) : null,
           c.email ? el('a', { class: 'small', href: `mailto:${c.email}` }, c.email) : null),
         c.intro ? el('p', { class: 'person-intro' }, c.intro) : null,
-        c.phone || zalo ? el('div', { class: 'person-actions' },
+        c.phone || zalo || consultIds.has(c.id) ? el('div', { class: 'person-actions' },
           c.phone ? el('a', { class: 'btn btn--sm btn--primary', href: telHref(c.phone), 'aria-label': `Gọi ${c.fullName}` }, icon('phone', 'ci ci--sm'), 'Gọi') : null,
-          zalo ? el('a', { class: 'btn btn--sm btn--zalo', href: zaloHref(zalo), target: '_blank', rel: 'noopener', 'aria-label': `Nhắn Zalo ${c.fullName}` }, 'Zalo') : null) : null);
+          zalo ? el('a', { class: 'btn btn--sm btn--zalo', href: zaloHref(zalo), target: '_blank', rel: 'noopener', 'aria-label': `Nhắn Zalo ${c.fullName}` }, 'Zalo') : null,
+          consultIds.has(c.id) ? el('button', { class: 'btn btn--sm', type: 'button', 'data-action': 'consult-pick', 'data-id': String(c.id), 'aria-label': `Đăng ký để ${c.fullName} tư vấn` }, 'Chọn tư vấn') : null) : null);
     })));
   }
 
@@ -142,6 +143,7 @@
       cfg.ADMISSION_EMAIL && { icon: 'mail', label: 'Email tuyển sinh', value: emailNodes(cfg.ADMISSION_EMAIL), href: `mailto:${cfg.ADMISSION_EMAIL}`, cls: 'quick--wide' },
       cfg.FANPAGE_URL && { icon: 'chat', label: 'Nhắn tin Fanpage', value: 'Facebook tuyển sinh', href: cfg.FANPAGE_URL, ext: true },
       cfg.ZALO_OA_URL && { icon: 'chat', label: 'Zalo tuyển sinh', value: 'Zalo Official Account', href: cfg.ZALO_OA_URL, ext: true },
+      cfg.CONSULT_ENABLED !== false && { icon: 'chat', label: 'Tư vấn riêng', value: hht.content('contact.consult.button', 'Liên hệ với cán bộ'), href: '#tu-van', cls: 'quick--consult' },
       { icon: 'calendar', label: 'Nộp hồ sơ trực tiếp', value: 'Đặt lịch hẹn', href: '/dat-lich.html' },
     ].filter(Boolean);
     $('#contact-quick').replaceChildren(...items.map((q) => el('a', { class: `quick-card ${q.cls || ''}`, href: q.href, ...(q.ext ? { target: '_blank', rel: 'noopener' } : {}) },
@@ -154,19 +156,66 @@
       el('div', { class: 'panel side-card' }, el('h3', {}, icon('clock', 'ci ci--title'), 'Giờ làm việc'),
         el('p', { class: 'mb-0' }, hourText || 'Vui lòng gọi hotline trước khi đến.'),
         el('p', { class: 'small muted mt-xs mb-0' }, 'Ngoài giờ, bạn vẫn có thể hỏi trợ lý tư vấn trực tuyến hoặc đặt lịch hẹn.')),
-      el('div', { class: 'panel side-card side-card--accent' }, el('h3', {}, icon('chat', 'ci ci--title'), 'Gửi câu hỏi cho cán bộ'),
-        el('p', { class: 'small' }, 'Khung tư vấn trực tuyến hoạt động cả ngoài giờ hành chính. Câu hỏi cần trao đổi riêng sẽ được chuyển cho cán bộ tư vấn khi bạn để lại liên hệ.'),
+      el('div', { class: 'panel side-card side-card--accent' }, el('h3', {}, icon('chat', 'ci ci--title'), hht.content('contact.side.ask.title', 'Gửi câu hỏi cho cán bộ')),
+        el('p', { class: 'small' }, hht.content('contact.side.ask.text', 'Khung tư vấn trực tuyến hoạt động cả ngoài giờ hành chính. Câu hỏi cần trao đổi riêng sẽ được chuyển cho cán bộ tư vấn khi bạn để lại liên hệ.')),
         el('button', { class: 'btn btn--tag', 'data-action': 'toggle-chat' }, 'Mở khung tư vấn')),
       el('div', { class: 'panel side-card' }, el('h3', {}, icon('calendar', 'ci ci--title'), 'Đã đặt lịch hẹn?'),
         el('p', { class: 'small' }, 'Tra cứu, đổi giờ hoặc hủy lịch bằng mã hẹn.'),
         el('a', { class: 'btn btn--sm', href: '/hen.html' }, 'Tra cứu lịch hẹn')));
   }
 
+  // ---------- Tư vấn với cán bộ: chọn hệ -> chọn cô/thầy (hoặc để hệ thống chọn) -> để lại họ tên + SĐT ----------
+  let consultIds = new Set();
+  const consult = { level: '', cardId: null, advisors: [], levels: [], majorCode: hht.params().get('major') || '' };
+
+  function advisorGrid() {
+    const list = consult.advisors.filter((a) => !consult.level || !a.levels.length || a.levels.includes(consult.level));
+    const auto = el('label', { class: `adv-card adv-card--auto${consult.cardId === null ? ' is-on' : ''}` },
+      el('input', { type: 'radio', name: 'cardId', value: '', checked: consult.cardId === null }),
+      el('span', { class: 'avatar', 'aria-hidden': 'true' }, '★'),
+      el('span', {}, el('strong', {}, 'Để hệ thống chọn giúp'), el('small', {}, 'Cán bộ phù hợp, đang rảnh nhất')));
+    return el('div', { class: 'adv-grid', role: 'radiogroup', 'aria-label': 'Chọn cán bộ tư vấn' }, auto, list.map((a) => el('label', { class: `adv-card${consult.cardId === a.id ? ' is-on' : ''}` },
+      el('input', { type: 'radio', name: 'cardId', value: String(a.id), checked: consult.cardId === a.id }),
+      a.photoUrl ? el('span', { class: 'avatar avatar--photo' }, el('img', { src: a.photoUrl, alt: '', loading: 'lazy', width: '48', height: '48' })) : el('span', { class: 'avatar', 'aria-hidden': 'true' }, initials(a.fullName)),
+      el('span', {}, el('strong', {}, a.fullName), el('small', {}, a.position),
+        el('small', { class: 'adv-levels' }, a.levelNames.length ? `Tư vấn: ${a.levelNames.join(', ')}` : 'Tư vấn mọi hệ'),
+        a.busy ? el('span', { class: 'badge badge--wait' }, 'Đang đông – có thể chuyển cán bộ khác') : el('span', { class: 'badge badge--go' }, 'Đang nhận tư vấn')))),
+    !list.length ? el('p', { class: 'small muted' }, 'Chưa có cán bộ nhận tư vấn riêng hệ này – hệ thống sẽ chuyển Phòng Tuyển sinh.') : null);
+  }
+
+  function consultBlock() {
+    const levelBtns = el('div', { class: 'tabs tabs--pill', role: 'radiogroup', 'aria-label': 'Hệ em quan tâm' },
+      [['', 'Chưa rõ hệ'], ...consult.levels.map((l) => [l.code, l.shortName])].map(([k, label]) => el('button', {
+        type: 'button', class: 'tab', role: 'radio', 'aria-checked': String(k === consult.level), 'aria-selected': String(k === consult.level), 'data-action': 'consult-level', 'data-value': k,
+      }, label)));
+    return el('section', { class: 'contact-block consult-block', id: 'tu-van', 'aria-labelledby': 'consult-title' },
+      el('div', { class: 'contact-block-head' },
+        el('h2', { id: 'consult-title' }, hht.content('contact.consult.title', 'Tư vấn trực tiếp với cán bộ')),
+        el('p', { class: 'small muted mb-0' }, hht.content('contact.consult.text', 'Chọn hệ em quan tâm và cô/thầy em muốn được tư vấn. Cán bộ sẽ gọi/nhắn Zalo lại cho em theo số điện thoại để lại.'))),
+      el('form', { class: 'form', 'data-action': 'consult-submit', id: 'consult-form', noValidate: true },
+        el('fieldset', {}, el('legend', {}, '1. Hệ em quan tâm'), levelBtns),
+        el('fieldset', {}, el('legend', {}, '2. Cán bộ em muốn được tư vấn'), el('div', { id: 'adv-host' }, advisorGrid())),
+        el('fieldset', {}, el('legend', {}, '3. Thông tin liên hệ'),
+          el('div', { class: 'form-grid' },
+            el('label', {}, el('span', {}, 'Họ và tên', el('span', { class: 'req' }, ' *')), el('input', { name: 'contactName', maxlength: '80', autocomplete: 'name', required: true })),
+            el('label', {}, el('span', {}, 'Số điện thoại (Zalo)', el('span', { class: 'req' }, ' *')), el('input', { name: 'contactPhone', inputmode: 'tel', maxlength: '15', autocomplete: 'tel', required: true, placeholder: '09xxxxxxxx' })),
+            el('label', {}, el('span', {}, 'Email ', el('span', { class: 'hint' }, '(không bắt buộc)')), el('input', { name: 'contactEmail', type: 'email', maxlength: '254', autocomplete: 'email' }))),
+          el('label', {}, 'Em muốn hỏi gì? ', el('textarea', { name: 'question', rows: '3', maxlength: '1000', placeholder: 'Ví dụ: Em tốt nghiệp lớp 9, muốn hỏi học phí và thời gian học ngành Công nghệ ô tô' })),
+          el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'consent' }), el('span', {}, 'Em đồng ý để Nhà trường dùng số điện thoại trên để tư vấn tuyển sinh.', el('span', { class: 'req' }, ' *')))),
+        el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary', type: 'submit' }, 'Gửi yêu cầu tư vấn'))),
+      el('div', { id: 'consult-result', 'aria-live': 'polite' }));
+  }
+  const refreshAdvisors = () => { const h = $('#adv-host'); if (h) h.replaceChildren(advisorGrid()); };
+
   async function load() {
-    const [{ items }, meta, { cards }] = await Promise.all([
+    const [{ items }, meta, { cards }, adv] = await Promise.all([
       apiClient.get('/api/handbook/contacts'), hht.meta().catch(() => ({ config: {} })),
       apiClient.get('/api/handbook/contact-cards').catch(() => ({ cards: [] })),
+      apiClient.get('/api/consult/advisors').catch(() => ({ enabled: false, advisors: [] })),
     ]);
+    consult.advisors = adv.advisors || [];
+    consult.levels = meta.levelList || [];
+    consultIds = new Set(adv.enabled ? consult.advisors.map((a) => a.id) : []);
     const cfg = meta.config || {};
     // Tiêu đề + lời giới thiệu do Phòng Tuyển sinh/Admin sửa (Admin › Thông tin tuyển sinh › Liên hệ); để trống thì giữ chữ mặc định trong HTML.
     if (cfg.CONTACT_PAGE_TITLE?.trim()) { $('#contact-title').textContent = cfg.CONTACT_PAGE_TITLE.trim(); document.title = `${cfg.CONTACT_PAGE_TITLE.trim()} – Tuyển sinh HHT`; }
@@ -179,6 +228,7 @@
     const blocks = [];
     const addr = of('ADDRESS').flatMap((t) => t.list);
     const submit = of('SUBMIT').flatMap((t) => t.list);
+    if (adv.enabled && (cfg.CONSULT_ENABLED !== false)) blocks.push(consultBlock());
     if (addr.length || submit.length) blocks.push(addresses(addr, submit));
     if (cards.length) blocks.push(team(cards));
     of('PEOPLE').forEach((t) => blocks.push(people(t.g, t.list)));
@@ -188,9 +238,45 @@
     of('OTHER').forEach((t) => blocks.push(generic(t.g, t.list)));
     $('#contacts').replaceChildren(...(blocks.length ? blocks : [el('p', { class: 'note' }, 'Thông tin liên hệ đang được cập nhật. Vui lòng gọi hotline.')]));
     side(cfg, of('HOURS').flatMap((t) => t.list));
+    if (location.hash === '#tu-van') $('#tu-van')?.scrollIntoView({ block: 'start' });
   }
 
   actionDelegate.register({
+    'consult-level'(b) {
+      consult.level = b.dataset.value;
+      $$('[data-action="consult-level"]').forEach((x) => { const on = x.dataset.value === consult.level; x.setAttribute('aria-checked', String(on)); x.setAttribute('aria-selected', String(on)); });
+      const still = consult.advisors.find((a) => a.id === consult.cardId);
+      if (still && consult.level && still.levels.length && !still.levels.includes(consult.level)) consult.cardId = null;
+      refreshAdvisors();
+    },
+    'consult-pick'(b) {
+      consult.cardId = Number(b.dataset.id);
+      refreshAdvisors();
+      $('#tu-van')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => $('#consult-form input[name="contactName"]')?.focus(), 400);
+    },
+    async 'consult-submit'(form) {
+      const f = Object.fromEntries(new FormData(form));
+      const phone = String(f.contactPhone || '').replace(/[\s.-]/g, '');
+      if (!String(f.contactName || '').trim()) { toast('Em nhập họ và tên nhé', 'error'); form.contactName.focus(); return; }
+      if (!/^(0|\+84)\d{9}$/.test(phone)) { toast('Số điện thoại chưa đúng (10 số, bắt đầu bằng 0)', 'error'); form.contactPhone.focus(); return; }
+      if (!form.consent.checked) { toast('Em tích ô đồng ý để cán bộ liên hệ lại nhé', 'error'); return; }
+      const btn = form.querySelector('button[type=submit]'); btn.disabled = true;
+      try {
+        const r = await apiClient.post('/api/consult', {
+          cardId: consult.cardId || null, level: consult.level || null, majorCode: consult.majorCode || null,
+          contactName: f.contactName.trim(), contactPhone: phone, contactEmail: f.contactEmail?.trim() || null, question: f.question?.trim() || null, consent: true,
+        });
+        const a = r.advisor;
+        $('#consult-result').replaceChildren(el('div', { class: 'consult-done' },
+          a?.photoUrl ? el('img', { src: a.photoUrl, alt: '', width: '56', height: '56' }) : null,
+          el('div', {}, el('strong', {}, hht.content('contact.consult.done', 'Đã gửi yêu cầu tư vấn. Cán bộ sẽ liên hệ lại với em trong giờ làm việc.')),
+            a ? el('p', { class: 'small mb-0' }, r.reassigned ? `${r.requestedName || 'Cán bộ em chọn'} đang tư vấn nhiều bạn, yêu cầu của em được chuyển cho ${a.fullName} (cùng tư vấn hệ này) để được hỗ trợ sớm hơn.` : `Cán bộ phụ trách: ${a.fullName}${a.position ? ` – ${a.position}` : ''}.${r.queued ? ' Cán bộ đang đông, em vui lòng chờ một chút.' : ''}`) : el('p', { class: 'small mb-0' }, 'Phòng Tuyển sinh sẽ phân công cán bộ và liên hệ lại em.'),
+            el('p', { class: 'small muted mb-0' }, `Mã yêu cầu #${r.id}`))));
+        form.reset(); consult.cardId = null; refreshAdvisors();
+        toast('Đã gửi yêu cầu tư vấn', 'ok');
+      } catch (e) { toast(e.message, 'error'); } finally { btn.disabled = false; }
+    },
     async 'copy-text'(b) {
       try { await navigator.clipboard.writeText(b.dataset.text); toast(`Đã chép: ${b.dataset.text}`, 'ok'); } catch { toast('Trình duyệt không cho chép, hãy bôi đen và chép thủ công', 'error'); }
     },

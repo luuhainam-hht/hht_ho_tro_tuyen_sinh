@@ -58,12 +58,26 @@
         el('h3', { class: 'mb-0' }, 'Gửi mã xác thực cho thí sinh qua Zalo ', el('span', { class: `badge ${z.ready && !z.lastError ? 'badge--go' : 'badge--wait'}` }, z.ready && !z.lastError ? 'Sẵn sàng' : 'Chưa sẵn sàng')),
         el('p', { class: 'small' }, 'Thí sinh nhận mã 6 số trong Zalo (tin mẫu ZNS/ZBS từ Zalo Official Account của Trường) theo số điện thoại, không cần quan tâm OA trước. Rẻ hơn SMS, gần như thí sinh nào cũng dùng Zalo. Hướng dẫn đăng ký: docs/GUI-MA-QUA-ZALO.md.'),
         el('ul', { class: 'zalo-steps small' },
-          step(z.appConfigured, 'Ứng dụng Zalo: ZALO_APP_ID, ZALO_APP_SECRET trong biến môi trường (Render › Environment)'),
-          step(Boolean(z.templateId), `Mẫu tin OTP đã duyệt${z.templateId ? `: #${z.templateId}` : ''}`, 'Nhập ở Tham số cấu hình › Đặt lịch… › Mã mẫu tin Zalo'),
+          step(z.appConfigured, `Ứng dụng Zalo: App ID + App Secret${z.appId ? ` (App ID ${z.appId})` : ''}`, 'Nhập ở khung "Cấu hình API Zalo OA" bên dưới'),
+          step(Boolean(z.templateId), `Mẫu tin OTP đã duyệt${z.templateId ? `: #${z.templateId}` : ''}`, 'Nhập ở khung "Cấu hình API Zalo OA" bên dưới'),
           step(z.hasToken || z.envRefreshToken, 'Mã kết nối OA (refresh token)', z.accessExpiresAt ? `Mã truy cập còn hạn tới ${admin.dt(z.accessExpiresAt)} – tự làm mới` : 'Dán ở ô bên dưới'),
-          step(usingZalo, `Cách gửi OTP đang là: ${MODE_VI[z.otpMode] || z.otpMode}`, 'Đổi ở Tham số cấu hình › Cách gửi OTP thành "Tin Zalo" hoặc "Zalo trước, lỗi thì gửi SMS"')),
+          step(usingZalo, `Cách gửi OTP đang là: ${MODE_VI[z.otpMode] || z.otpMode}`, 'Chọn "Zalo trước, lỗi thì gửi SMS" ở khung bên dưới')),
         z.devMode ? el('p', { class: 'note small' }, 'Đang bật chế độ thử nghiệm Zalo: chỉ gửi được tới số điện thoại quản trị OA/ứng dụng, không tính phí.') : null,
         z.lastError ? el('p', { class: 'note note--stop small' }, `Lỗi gần nhất (${admin.dt(z.updatedAt)}): ${z.lastError}`) : null),
+      el('section', { class: 'panel settings mt-m' },
+        el('h3', { class: 'mb-0' }, 'Cấu hình API Zalo OA'),
+        el('p', { class: 'small' }, 'Lấy App ID, App Secret ở developers.zalo.me › ứng dụng đã liên kết với OA của Trường › Thiết lập. Mã mẫu tin (template_id) là mẫu OTP Zalo đã duyệt. App Secret được mã hóa khi lưu và không hiển thị lại; để trống ô này nếu không đổi.'),
+        el('form', { class: 'form', 'data-action': 'zalo-app' },
+          el('div', { class: 'form-grid' },
+            el('label', {}, 'App ID', el('input', { name: 'appId', inputmode: 'numeric', value: z.appIdSource === 'ADMIN' ? z.appId || '' : '', placeholder: z.appIdSource === 'ENV' ? `Đang dùng biến môi trường (${z.appId})` : 'vd: 1234567890123456789', autocomplete: 'off' })),
+            el('label', {}, 'App Secret', el('input', { name: 'appSecret', type: 'password', autocomplete: 'new-password', spellcheck: 'false', placeholder: z.appSecretSource === 'ADMIN' ? '•••••• (đã lưu – để trống nếu không đổi)' : z.appSecretSource === 'ENV' ? 'Đang dùng biến môi trường' : 'Dán App Secret' })),
+            el('label', {}, 'Mã mẫu tin OTP (template_id)', el('input', { name: 'templateId', inputmode: 'numeric', value: z.templateId || '', placeholder: 'vd: 355330' })),
+            el('label', {}, 'Tên tham số mã OTP trong mẫu', el('input', { name: 'otpParam', value: z.otpParam || 'otp' })),
+            el('label', {}, 'Tham số thêm (JSON, không bắt buộc)', el('input', { name: 'extraData', value: z.extraData || '', placeholder: '{"minutes":"{minutes}"}' })),
+            el('label', {}, 'Cách gửi mã OTP cho thí sinh', el('select', { name: 'otpMode' }, Object.entries(MODE_VI).map(([k, label]) => el('option', { value: k, selected: k === z.otpMode }, label))))),
+          el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'devMode', checked: z.devMode }), 'Chế độ thử nghiệm (chỉ gửi tới SĐT quản trị OA, không tính phí)'),
+          z.appSecretSource === 'ADMIN' ? el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'clearAppSecret' }), 'Xóa App Secret đã lưu (quay về biến môi trường)') : null,
+          el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary btn--sm', type: 'submit' }, 'Lưu cấu hình Zalo')))),
       el('section', { class: 'panel settings mt-m' },
         el('h3', { class: 'mb-0' }, 'Mã kết nối Zalo OA (refresh token)'),
         el('p', { class: 'small' }, 'Lấy ở developers.zalo.me › Công cụ › API Explorer (chọn OA, bấm "Lấy Access Token", chép "Refresh Token"). Mã được mã hóa trước khi lưu, mỗi mã chỉ dùng 1 lần; hệ thống tự làm mới hằng ngày. Chỉ cần dán lại khi trang này báo lỗi.'),
@@ -131,6 +145,16 @@
     'config-save-group': (form) => admin.saveConfigs(form),
     'sys-view': (b) => { $('#tab').dataset.sysView = b.dataset.value; admin.reload(); },
     'health-refresh': () => admin.reload(),
+    async 'zalo-app'(form) {
+      const body = {
+        appId: form.appId.value.trim(), templateId: form.templateId.value.trim(), otpParam: form.otpParam.value.trim() || 'otp',
+        extraData: form.extraData.value.trim(), otpMode: form.otpMode.value, devMode: form.devMode.checked,
+      };
+      if (form.appSecret.value.trim()) body.appSecret = form.appSecret.value.trim();
+      if (form.clearAppSecret?.checked) body.clearAppSecret = true;
+      if (body.extraData) { try { JSON.parse(body.extraData); } catch { toast('Tham số thêm phải là JSON hợp lệ, vd {"minutes":"{minutes}"}', 'error'); return; } }
+      try { await apiClient.put('/api/admin/system/zalo/app', body); toast('Đã lưu cấu hình Zalo OA', 'ok'); admin.reload(); } catch (e) { toast(e.message, 'error'); }
+    },
     async 'zalo-token'(form) {
       try { await apiClient.put('/api/admin/system/zalo/refresh-token', { refreshToken: form.refreshToken.value.trim() }); toast('Đã kết nối Zalo OA', 'ok'); admin.reload(); } catch (e) { toast(e.message, 'error'); }
     },

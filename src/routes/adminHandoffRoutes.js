@@ -8,7 +8,12 @@ module.exports = function adminHandoffRoutes({ handoffService }) {
   const r = express.Router();
   r.use(requirePermission('HANDOFF'));
   const o = (req) => ({ actor: req.user, ip: req.ip });
-  r.get('/', ah(async (req, res) => res.json({ items: await handoffService.list({ status: v.oneOf(req.query, 'status', ['NEW', 'ASSIGNED', 'ANSWERED', 'CLOSED']) }) })));
+  // mine=1: chỉ yêu cầu giao cho mình (cán bộ tư vấn); channel: CHAT (từ trợ lý) | CONTACT (trang Liên hệ) | RECOMMEND (khảo sát).
+  r.get('/', ah(async (req, res) => res.json({ items: await handoffService.list({
+    status: v.oneOf(req.query, 'status', ['NEW', 'ASSIGNED', 'ANSWERED', 'CLOSED']),
+    channel: v.oneOf(req.query, 'channel', ['CHAT', 'CONTACT', 'RECOMMEND']),
+    mine: req.query.mine === '1' ? req.user.id : null,
+  }) })));
   r.get('/:id', ah(async (req, res) => res.json(await handoffService.detail(v.idParam(req.params)))));
   r.post('/:id/assign', ah(async (req, res) => res.json(await handoffService.transition(v.idParam(req.params), 'ASSIGNED', { ...o(req), assignTo: v.int(req.body, 'staffId', { min: 1 }) }))));
   r.post('/:id/answer', ah(async (req, res) => res.json(await handoffService.transition(v.idParam(req.params), 'ANSWERED', {

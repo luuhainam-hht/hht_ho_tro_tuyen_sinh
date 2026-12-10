@@ -41,6 +41,11 @@ const PERMISSION_GROUPS = Object.freeze({
   FEE_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'FACULTY'],                    // kinh phí nhập học (FACULTY: ngành của khoa mình)
   RECOMMEND_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                         // câu hỏi gợi ý ngành, ưu tiên ngành
   AUDIT_VIEW: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'FACULTY', 'ADVISOR'], // nhật ký thao tác tuyển sinh (xem phạm vi trong route)
+  NEWS_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                             // đăng/sửa/ẩn/ghim tin tức tuyển sinh
+  SITE_CONTENT: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                            // chữ trên các trang công khai, câu hỏi khảo sát gợi ý ngành
+  MEDIA_UPLOAD: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'FACULTY', 'ADVISOR'],      // tải ảnh (ảnh ngành, ảnh tin tức)
+  CONSULT_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                          // phân công tư vấn: hệ tư vấn, số người tối đa, san sẻ tải
+  LEADER_REPORT: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE'],                 // báo cáo lãnh đạo (so sánh kỳ, phễu, chỉ tiêu, hiệu suất tư vấn)
   CONFIG: ['SUPER_ADMIN'],
   STAFF_MANAGEMENT: ['SUPER_ADMIN'],
 });

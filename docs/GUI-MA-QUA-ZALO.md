@@ -38,16 +38,14 @@ Chỉ OA **đã xác thực** mới gửi được tin mẫu theo số điện t
 
 ## Bước 4. Khai báo cho hệ thống
 
-**Biến môi trường** (Render › Environment, và `.env` trên máy):
+**Cách khuyên dùng (từ 12/2026) – nhập ngay trên trang quản trị, không cần sửa Render:**
+*Cấu hình & nhật ký › Gửi mã qua Zalo › khung "Cấu hình API Zalo OA"*: điền **App ID**, **App Secret** (được mã hóa AES-256-GCM khi lưu, không bao giờ hiện lại), **Mã mẫu tin OTP**, **Tên tham số mã OTP**, chọn **Cách gửi mã OTP = "Zalo trước, lỗi thì SMS"** rồi bấm *Lưu cấu hình Zalo*. Có hiệu lực ngay, không cần khởi động lại.
 
-```
-ZALO_APP_ID=1234567890123456789
-ZALO_APP_SECRET=xxxxxxxxxxxxxxxxxxxx
-```
+Cách cũ vẫn dùng được (khi chưa nhập trên trang quản trị): biến môi trường `ZALO_APP_ID`, `ZALO_APP_SECRET` (Render › Environment, và `.env` trên máy). Giá trị nhập trên trang quản trị được ưu tiên hơn biến môi trường.
 
-Lưu, Render tự khởi động lại.
+Khi đặt lịch, thí sinh **bắt buộc nhập Họ và tên + Số điện thoại** (xác thực bằng mã OTP gửi qua Zalo/SMS); **email không bắt buộc** (bật lại bắt buộc ở tham số "Bắt buộc email khi đặt lịch" nếu cần).
 
-**Trang quản trị › Cấu hình & nhật ký › Tham số cấu hình › Đặt lịch nộp hồ sơ, giới hạn hồ sơ, OTP:**
+**Các tham số khác (cũng sửa được ở Tham số cấu hình › Đặt lịch nộp hồ sơ, giới hạn hồ sơ, OTP):**
 
 | Tham số | Điền |
 |---|---|

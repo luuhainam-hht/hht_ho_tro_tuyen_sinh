@@ -93,48 +93,150 @@
         i.date_from || i.date_to ? el('div', { class: 'small muted' }, `${fmtDate(i.date_from)} → ${fmtDate(i.date_to)}`) : null)))]));
   }
 
+  const TRAINING = { FULLTIME: 'Chính quy tập trung', WORK_STUDY: 'Vừa học vừa làm', SHORT_COURSE: 'Ngắn hạn, chứng chỉ nghề' };
+  const mil = (n) => `${(n / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} triệu`;
+  const salaryText = (m) => (m.salary_max ? `${m.salary_min ? `${mil(m.salary_min)} – ` : 'đến '}${mil(m.salary_max)}/tháng` : null);
+  const list = (items, cls = '') => (items?.length ? el('ul', { class: cls }, items.map((x) => el('li', {}, x))) : null);
+
+  /** Tab "Tuyển sinh": mỗi hệ một tab nhỏ (bấm SC / TC / CĐ / 9+ để xem) thay cho bảng dài phải lướt. */
+  function levelTabs(m) {
+    const byLevel = Object.fromEntries((m.programs || []).map((p) => [p.level, p]));
+    const cols = LEVELS.filter(([k]) => byLevel[k]);
+    if (!cols.length) return el('p', { class: 'muted' }, 'Trường chưa công bố hệ tuyển sinh cho ngành này năm nay.');
+    return hht.tabsView(cols.map(([k, short, long]) => ({
+      id: `he-${k}`, label: short,
+      render: () => {
+        const p = byLevel[k];
+        const quota = CAMPUSES.filter(([key]) => p[key]).map(([key, label]) => [label, p[key]]);
+        const total = quota.reduce((a, [, n]) => a + n, 0);
+        const dl = el('dl', { class: 'spec spec--wide' });
+        const add = (label, v) => dl.append(el('dt', {}, label), el('dd', {}, v ?? dash()));
+        add('Hệ đào tạo', long);
+        add('Chỉ tiêu', quota.length ? [quota.map(([l, n]) => `${l}: ${n.toLocaleString('vi-VN')}`).join(' · '), quota.length > 1 ? el('strong', {}, ` (tổng ${total.toLocaleString('vi-VN')})`) : null] : el('span', { class: 'muted' }, 'Chưa công bố'));
+        add('Thời gian học', p.duration);
+        add('Học phí', tuitionText(p));
+        add('Phương thức xét tuyển', p.methods);
+        if (p.study_content) add('Học gì ở hệ này', el('span', { class: 'pre-line' }, p.study_content));
+        if (p.note) add('Ghi chú', p.note);
+        return el('div', { class: 'level-pane' }, dl,
+          el('div', { class: 'btn-row mt-s' },
+            el('a', { class: 'btn btn--sm', href: `/dat-lich.html?major=${encodeURIComponent(m.code)}` }, `Đặt lịch nộp hồ sơ ${short}`),
+            el('button', { class: 'btn btn--sm btn--ghost', type: 'button', 'data-action': 'ask', 'data-question': `Ngành ${m.name} hệ ${long} học bao lâu, học phí bao nhiêu, xét tuyển thế nào?`, 'data-major': m.code }, 'Hỏi trợ lý về hệ này')));
+      },
+    })), { hash: false, cls: 'tabs--pill' });
+  }
+
+  function gallery(m) {
+    const items = [...(m.cover_url ? [{ url: m.cover_url, caption: 'Ảnh đại diện ngành' }] : []), ...(m.gallery || []).filter((g) => g.url !== m.cover_url)];
+    return el('div', { class: 'gallery' }, items.map((g, i) => el('button', { type: 'button', class: 'gallery-item', 'data-action': 'gallery-open', 'data-index': String(i) },
+      el('img', { src: g.url, alt: g.caption || `Ảnh ngành ${m.name}`, loading: 'lazy', decoding: 'async' }), g.caption ? el('span', {}, g.caption) : null)));
+  }
+  let galleryItems = [];
+
   async function load() {
     if (!code) { location.href = '/nganh.html'; return; }
     const { major: m } = await apiClient.get(`/api/handbook/majors/${encodeURIComponent(code)}`);
     document.title = `${m.name} – Tuyển sinh HHT`;
     $('#major-name').textContent = m.name;
-    const cfg = (await hht.meta().catch(() => ({}))).config || {};
-    $('#major-faculty').replaceChildren(hht.facultyLink(m.faculty, cfg, { label: `Khoa ${m.faculty}` }), m.occupation_code ? ` · Mã nghề ${m.occupation_code}` : '');
-
     const metaAll = await hht.meta().catch(() => ({}));
+    const cfg = metaAll.config || {};
+    $('#major-faculty').replaceChildren(hht.facultyLink(m.faculty, cfg, { label: `Khoa ${m.faculty}` }), m.occupation_code ? ` · Mã nghề ${m.occupation_code}` : '');
     if (metaAll.levelList?.length) LEVELS = metaAll.levelList.map((l) => [l.code, l.abbr, l.shortName === l.abbr ? l.name : l.shortName]);
+    if (m.cover_url) { $('#major-head').classList.add('page-head--cover'); $('#major-head').style.setProperty('--cover', `url("${m.cover_url}")`); }
+
+    // Thông tin nhanh ngay dưới tên ngành: hệ, học phí, thu nhập, tuyển dụng ngay
+    const lv = LEVELS.filter(([k]) => m.levels.includes(k)).map(([, s]) => s);
+    const lo = m.tuition_per_month_min; const hi = m.tuition_per_month_max;
+    $('#major-quick').replaceChildren(
+      lv.length ? el('span', { class: 'quick-chip' }, el('small', {}, 'Hệ tuyển'), el('strong', {}, lv.join(' · '))) : null,
+      lo ? el('span', { class: 'quick-chip' }, el('small', {}, 'Học phí'), el('strong', {}, `${money(lo)}${hi && hi !== lo ? ` – ${money(hi)}` : ''}/tháng`)) : null,
+      salaryText(m) ? el('span', { class: 'quick-chip' }, el('small', {}, 'Thu nhập khởi điểm'), el('strong', {}, salaryText(m))) : null,
+      m.job_placement ? el('span', { class: 'quick-chip quick-chip--go' }, el('small', {}, 'Việc làm'), el('strong', {}, 'Tuyển dụng ngay')) : null);
+
     const support = el('dl', { class: 'spec mt-m' });
     const srow = (k, v) => v && support.append(el('dt', {}, k), el('dd', {}, v));
     if (m.support_mode === 'CUSTOM') srow('Cách hỗ trợ', m.support_custom || 'Hỏi Trung tâm Tuyển sinh');
-    else {
-      srow('Nhà nước hỗ trợ', m.state_support);
-      srow('Doanh nghiệp hỗ trợ', m.enterprise_support);
-    }
+    else { srow('Nhà nước hỗ trợ', m.state_support); srow('Doanh nghiệp hỗ trợ', m.enterprise_support); }
     const q = m.quota_status;
     const quotaNote = q?.status === 'FULL' ? el('div', { class: 'full-box mb-m' }, el('strong', {}, 'Ngành đã đủ chỉ tiêu nhận hồ sơ. '), 'Bạn có thể chọn ngành cùng khoa hoặc gọi hotline để được tư vấn.')
       : q?.status === 'WARN' ? el('div', { class: 'warn-box mb-m' }, el('strong', {}, `Chỉ còn ${q.remaining} suất`), ' nhận hồ sơ ngành này. Hãy đặt lịch nộp hồ sơ sớm.') : null;
 
-    const main = el('div', {},
-      el('div', { class: 'panel' }, el('h2', {}, 'Giới thiệu'), el('p', {}, m.description || 'Đang cập nhật.'),
-        m.career_paths?.length ? [el('h3', {}, 'Cơ hội việc làm'), el('ul', {}, m.career_paths.map((c) => el('li', {}, c)))] : null,
-        m.profile_is_sample ? el('p', { class: 'small muted' }, 'Mô tả và hướng nghề nghiệp mang tính tham khảo, đang được cán bộ tư vấn hoàn thiện.') : null),
-      el('div', { class: 'panel' }, el('h2', {}, 'Thông tin tuyển sinh'), quotaNote, programTable(m), programCards(m),
+    const hasGallery = Boolean(m.cover_url || m.gallery?.length);
+    galleryItems = [...(m.cover_url ? [{ url: m.cover_url, caption: 'Ảnh đại diện ngành' }] : []), ...(m.gallery || []).filter((g) => g.url !== m.cover_url)];
+    const hasProgram = Boolean(m.curriculum?.length || m.skills?.length || m.facilities);
+    const tabs = [
+      { id: 'tong-quan', label: 'Tổng quan', render: () => el('div', {},
+        m.cover_url ? el('figure', { class: 'major-cover' }, el('img', { src: m.cover_url, alt: `Ảnh ngành ${m.name}` })) : null,
+        el('h2', {}, 'Giới thiệu'), el('p', { class: 'pre-line' }, m.description || 'Đang cập nhật.'),
+        m.highlights?.length ? [el('h3', {}, 'Điểm nổi bật'), list(m.highlights, 'check-list')] : null,
+        m.career_paths?.length ? [el('h3', {}, 'Cơ hội việc làm'), list(m.career_paths)] : null,
+        salaryText(m) || m.job_placement ? el('div', { class: 'job-box' },
+          salaryText(m) ? el('p', { class: 'mb-0' }, 'Thu nhập khởi điểm tham khảo: ', el('strong', {}, salaryText(m))) : null,
+          m.job_placement ? el('p', { class: 'mb-0' }, el('strong', {}, '✓ Doanh nghiệp tuyển dụng ngay sau tốt nghiệp'), m.placement_note ? ` – ${m.placement_note}` : '') : null) : null,
+        m.profile_is_sample ? el('p', { class: 'small muted' }, hht.content('major.sample_note', 'Mô tả và hướng nghề nghiệp mang tính tham khảo, đang được cán bộ tư vấn hoàn thiện.')) : null) },
+      { id: 'tuyen-sinh', label: 'Tuyển sinh', count: m.programs?.length || null, render: () => el('div', {}, quotaNote, levelTabs(m),
+        (m.programs || []).length > 1 ? el('details', { class: 'mt-m compare' }, el('summary', {}, 'So sánh tất cả các hệ trong một bảng'), programTable(m), programCards(m)) : null,
+        !m.listed_in_latest_table ? el('p', { class: 'note note--stop small mt-m' }, 'Ngành không có trong bảng ngành mới nhất (có thể đã hết chỉ tiêu đợt trước). Hãy gọi hotline để biết còn tuyển hay không.') : null) },
+      { id: 'hoc-phi', label: 'Học phí & hỗ trợ', render: () => el('div', {},
+        el('h2', {}, 'Học phí theo hệ'),
+        el('ul', { class: 'fee-levels' }, (m.programs || []).filter((p) => tuitionText(p)).map((p) => el('li', {}, el('span', {}, (LEVELS.find(([k]) => k === p.level) || [p.level, p.level])[1]), el('span', {}, tuitionText(p))))),
         support.childElementCount ? [el('h3', { class: 'mt-m' }, 'Hỗ trợ học phí'), support] : null,
-        (m.state_support || m.enterprise_support) && m.support_needs_verify
-          ? el('p', { class: 'note small mt-m' }, 'Mức hỗ trợ học phí của ngành này khác nhau giữa các bảng ngành đã công bố. Vui lòng xác nhận với Trung tâm Tuyển sinh.') : null,
-        !m.listed_in_latest_table ? el('p', { class: 'note note--stop small mt-m' }, 'Ngành không có trong bảng ngành tháng 08/2026 (có thể đã hết chỉ tiêu đợt trước). Hãy gọi hotline để biết còn tuyển hay không.') : null),
-      m.fees?.items?.length ? el('div', { class: 'panel' }, hht.feeBox(m.fees, { title: 'Kinh phí nhập học' })) : null,
-      majorItems(m));
-    const side = el('div', {},
-      el('div', { class: 'panel' }, el('h3', {}, 'Bạn còn thắc mắc?'),
-        el('p', { class: 'small' }, 'Hỏi thêm về học phí, thời gian học, cơ hội việc làm của ngành này.'),
+        (m.state_support || m.enterprise_support) && m.support_needs_verify ? el('p', { class: 'note small mt-m' }, 'Mức hỗ trợ học phí của ngành này cần xác nhận với Trung tâm Tuyển sinh.') : null,
+        m.fees?.items?.length ? el('div', { class: 'mt-m' }, hht.feeBox(m.fees, { title: 'Kinh phí nhập học' })) : null) },
+      hasProgram ? { id: 'chuong-trinh', label: 'Chương trình học', render: () => el('div', {},
+        m.curriculum?.length ? [el('h2', {}, 'Chương trình học'), el('ol', { class: 'curriculum' }, m.curriculum.map((c) => {
+          const i = c.indexOf(':');
+          return el('li', {}, i > 0 && i < 60 ? [el('strong', {}, c.slice(0, i + 1)), c.slice(i + 1)] : c);
+        }))] : null,
+        m.skills?.length ? [el('h3', {}, 'Kỹ năng đạt được'), list(m.skills, 'check-list')] : null,
+        m.training_forms?.length ? [el('h3', {}, 'Hình thức đào tạo'), el('p', {}, m.training_forms.map((t) => TRAINING[t] || t).join(' · '))] : null,
+        m.facilities ? [el('h3', {}, 'Cơ sở vật chất, môi trường học'), el('p', { class: 'pre-line' }, m.facilities)] : null) } : null,
+      { id: 'lo-trinh', label: 'Lộ trình', render: () => {
+        const host = el('div', { class: 'roadmap-host' }, el('p', { class: 'muted' }, 'Đang vẽ lộ trình…'));
+        const sel = el('select', { 'aria-label': 'Trình độ hiện tại' }, Object.entries(hhtRoadmap.EDU).map(([k, v]) => el('option', { value: k }, v)));
+        let data = null;
+        const draw = () => hhtRoadmap.render(host, data, sel.value);
+        sel.addEventListener('change', draw);
+        apiClient.get(`/api/handbook/roadmap?major=${encodeURIComponent(m.code)}`).then((d) => {
+          data = d;
+          const first = Object.keys(hhtRoadmap.EDU).find((e) => d.levels.some((l) => m.levels.includes(l.code) && l.educationLevels.includes(e)));
+          if (first) sel.value = first;
+          draw();
+        }).catch((e) => host.replaceChildren(el('p', { class: 'note' }, e.message)));
+        return el('div', {}, el('label', { class: 'inline-label' }, 'Em đang ở trình độ: ', sel), host,
+          el('p', { class: 'small mt-s' }, el('a', { href: `/lo-trinh.html?major=${encodeURIComponent(m.code)}` }, 'Mở trang Lộ trình học tập đầy đủ →')));
+      } },
+      hasGallery ? { id: 'hinh-anh', label: 'Hình ảnh', count: galleryItems.length, render: () => gallery(m) } : null,
+      m.items?.length ? { id: 'ho-so', label: 'Hồ sơ & lịch', render: () => majorItems(m) } : null,
+    ].filter(Boolean);
+
+    const main = el('div', { class: 'panel panel--tabs' }, hht.tabsView(tabs, { cls: 'tabs--major' }));
+    const side = el('div', { class: 'side-sticky' },
+      el('div', { class: 'panel' }, el('h3', {}, hht.content('major.ask.title', 'Bạn còn thắc mắc?')),
+        el('p', { class: 'small' }, hht.content('major.ask.text', 'Hỏi thêm về học phí, thời gian học, cơ hội việc làm của ngành này.')),
         el('div', { class: 'btn-row' },
           el('button', { class: 'btn btn--tag', 'data-action': 'ask', 'data-question': `Ngành ${m.name} học những gì, ra trường làm gì?`, 'data-major': m.code }, 'Hỏi thêm về ngành này'),
+          el('a', { class: 'btn', href: `/lien-he.html?major=${encodeURIComponent(m.code)}#tu-van` }, 'Tư vấn với cán bộ'),
           el('a', { class: 'btn', href: `/ho-so.html?major=${encodeURIComponent(m.code)}` }, 'Xem hồ sơ cần nộp'),
-          q?.status === 'FULL' ? null : el('a', { class: 'btn', href: `/dat-lich.html?major=${encodeURIComponent(m.code)}` }, 'Đặt lịch nộp hồ sơ'))),
+          q?.status === 'FULL' ? null : el('a', { class: 'btn btn--primary', href: `/dat-lich.html?major=${encodeURIComponent(m.code)}` }, 'Đặt lịch nộp hồ sơ'))),
       m.related?.length ? el('div', { class: 'panel' }, el('h3', {}, 'Cùng khoa'),
         el('ul', {}, m.related.map((r) => el('li', {}, el('a', { href: `/nganh-chi-tiet.html?code=${encodeURIComponent(r.code)}` }, r.name))))) : null);
     $('#major-detail').replaceChildren(main, side);
   }
+
+  actionDelegate.register({
+    'gallery-open'(b) {
+      let i = Number(b.dataset.index);
+      const img = el('img', { alt: '' }); const cap = el('p', { class: 'small mb-0' });
+      const show = () => { const g = galleryItems[i]; img.src = g.url; img.alt = g.caption || ''; cap.textContent = `${g.caption || ''} (${i + 1}/${galleryItems.length})`; };
+      const dlg = el('dialog', { class: 'lightbox' }, img, cap, el('div', { class: 'btn-row' },
+        el('button', { class: 'btn btn--sm', type: 'button', onclick: () => { i = (i - 1 + galleryItems.length) % galleryItems.length; show(); } }, '‹ Trước'),
+        el('button', { class: 'btn btn--sm', type: 'button', onclick: () => { i = (i + 1) % galleryItems.length; show(); } }, 'Sau ›'),
+        el('button', { class: 'btn btn--sm btn--primary', type: 'button', onclick: () => dlg.close() }, 'Đóng')));
+      dlg.addEventListener('close', () => dlg.remove());
+      document.body.append(dlg); show(); dlg.showModal();
+    },
+  });
+
   load().catch((e) => { $('#major-name').textContent = 'Không tìm thấy ngành'; toast(e.message, 'error'); });
 })();
