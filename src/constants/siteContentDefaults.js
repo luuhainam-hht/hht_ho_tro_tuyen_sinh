@@ -11,7 +11,6 @@
  * Trang "Giới thiệu" (thanh-vien.html – sản phẩm và nhóm thực hiện) cố ý KHÔNG có ở đây: nội dung cố định theo hồ sơ đề tài.
  */
 const PAGES = Object.freeze({
-  layout: 'Đầu trang, menu & chân trang',
   home: 'Trang chủ',
   nganh: 'Ngành học & chi tiết ngành',
   'tin-tuc': 'Tin tức tuyển sinh',
@@ -31,20 +30,7 @@ const T = (key, page, label, value, type = 'text', hint = '') => ({ key, page, l
 const head = (page, title, lede) => [T(`${page}.title`, page, 'Tiêu đề trang', title), T(`${page}.lede`, page, 'Lời giới thiệu dưới tiêu đề', lede, 'textarea')];
 
 const SITE_CONTENT_DEFAULTS = [
-  // ---- Đầu trang / menu / chân trang ----
-  T('nav.home', 'layout', 'Menu: Trang chủ', 'Trang chủ'),
-  T('nav.majors', 'layout', 'Menu: Ngành học', 'Ngành học'),
-  T('nav.news', 'layout', 'Menu: Tin tức', 'Tin tức'),
-  T('nav.docs', 'layout', 'Menu: Hồ sơ', 'Hồ sơ'),
-  T('nav.schedule', 'layout', 'Menu: Lịch tuyển sinh', 'Lịch tuyển sinh'),
-  T('nav.faq', 'layout', 'Menu: Hỏi đáp', 'Hỏi đáp'),
-  T('nav.recommend', 'layout', 'Menu: Gợi ý ngành', 'Gợi ý ngành'),
-  T('nav.roadmap', 'layout', 'Menu: Lộ trình học', 'Lộ trình học'),
-  T('nav.contact', 'layout', 'Menu: Liên hệ', 'Liên hệ'),
-  T('header.cta', 'layout', 'Nút nổi bật đầu trang', 'Đặt lịch nộp hồ sơ'),
-  T('chat.launcher', 'layout', 'Nút mở trợ lý ảo (góc màn hình)', 'Tư vấn tuyển sinh'),
-  T('footer.address', 'layout', 'Chân trang: địa chỉ Trung tâm Tuyển sinh', 'Trung tâm Tuyển sinh & Giải quyết việc làm: tầng 1 nhà A, Cơ sở 1, Phố Nhuệ Giang, Phường Xuân Phương, TP. Hà Nội.', 'textarea'),
-  T('footer.note', 'layout', 'Chân trang: dòng ghi chú cuối', 'Thông tin tuyển sinh tổng hợp từ các thông báo của Nhà trường; khi có khác biệt, văn bản do Nhà trường ban hành là căn cứ cuối cùng.', 'textarea'),
+  // Menu, nút đầu trang, chân trang: cố định trong code (Phòng Tuyển sinh không cần sửa).
 
   // ---- Trang chủ ----
   T('home.lookup.title', 'home', 'Khung tra cứu lịch hẹn: tiêu đề', 'Tra cứu lịch hẹn nộp hồ sơ'),

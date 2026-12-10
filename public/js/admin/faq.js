@@ -43,6 +43,10 @@
             admin.can('FAQ_APPROVE') && f.status === 'DRAFT' ? el('button', { class: 'btn btn--sm btn--primary', 'data-action': 'faq-status', 'data-id': f.id, 'data-to': 'approve' }, 'Duyệt') : null,
             admin.can('FAQ_APPROVE') && f.status !== 'ARCHIVED' ? el('button', { class: 'btn btn--sm btn--ghost', 'data-action': 'faq-status', 'data-id': f.id, 'data-to': 'archive' }, 'Lưu trữ') : null,
             admin.can('FAQ_APPROVE') && f.status === 'ARCHIVED' ? el('button', { class: 'btn btn--sm btn--ghost', 'data-action': 'faq-status', 'data-id': f.id, 'data-to': 'restore' }, 'Khôi phục') : null)))), 'Không có câu hỏi'));
+      // Câu hỏi nhanh trang chủ (theo câu thí sinh hỏi nhiều) – Phòng Tuyển sinh, Quản trị.
+      if (admin.can('SITE_CONTENT') && admin.popularPanel) {
+        try { root.prepend(await admin.popularPanel()); } catch (e) { root.prepend(el('p', { class: 'note small' }, e.message)); }
+      }
     },
   });
 

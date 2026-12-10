@@ -31,17 +31,18 @@ test('Nội dung trang: mặc định có trong /api/meta; Phòng TS sửa -> tr
   assert.equal(meta.content['home.hero.title'], 'Thông tin tuyển sinh Trường Cao đẳng Công nghệ cao Hà Nội');
   assert.ok(!Object.keys(meta.content).some((k) => k.startsWith('thanh-vien')), 'trang Giới thiệu không nằm trong nội dung sửa được');
   await request(app).put('/api/admin/site-content').set(H.lanhdao).send({ entries: { 'home.hero.title': 'X' } }).expect(403);
-  await request(app).put('/api/admin/site-content').set(H.phongts).send({ entries: { 'home.hero.title': 'Tuyển sinh 2027 – HHT', 'nav.news': 'Tin mới' } }).expect(200);
+  await request(app).put('/api/admin/site-content').set(H.phongts).send({ entries: { 'home.hero.title': 'Tuyển sinh 2027 – HHT', 'nganh.title': 'Các ngành tuyển sinh' } }).expect(200);
   let m = (await request(app).get('/api/meta').expect(200)).body;
   assert.equal(m.content['home.hero.title'], 'Tuyển sinh 2027 – HHT');
-  assert.equal(m.content['nav.news'], 'Tin mới');
+  assert.equal(m.content['nganh.title'], 'Các ngành tuyển sinh');
+  assert.ok(!('nav.news' in m.content), 'menu cố định, không còn trong nội dung sửa được');
   await request(app).put('/api/admin/site-content').set(H.phongts).send({ entries: { 'khong.co': 'x' } }).expect(400);
   await request(app).put('/api/admin/site-content').set(H.phongts).send({ entries: { 'home.paths': 'Thẻ lỗi | mô tả | javascript:alert(1)' } }).expect(400);
   await request(app).put('/api/admin/site-content').set(H.phongts).send({ entries: { 'home.hero.title': '' } }).expect(200);
   m = (await request(app).get('/api/meta').expect(200)).body;
   assert.equal(m.content['home.hero.title'], 'Thông tin tuyển sinh Trường Cao đẳng Công nghệ cao Hà Nội');
   const list = (await request(app).get('/api/admin/site-content').set(H.phongts).expect(200)).body;
-  assert.ok(list.items.find((i) => i.key === 'nav.news').customized);
+  assert.ok(list.items.find((i) => i.key === 'nganh.title').customized);
 });
 
 test('Ảnh: chỉ nhận ảnh thật ≤ 800 KB, phục vụ công khai với cache dài', async () => {

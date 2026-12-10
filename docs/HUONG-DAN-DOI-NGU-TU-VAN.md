@@ -49,7 +49,7 @@ Nếu tab báo *"Tài khoản của bạn chưa được gắn với thẻ nào"
 
 | Việc cần làm | Vào đâu (trang quản trị) |
 |---|---|
-| Sửa chữ trên mọi trang công khai: menu, tiêu đề, lời giới thiệu, nút hỏi nhanh, thẻ lối tắt trang chủ, chân trang… (trừ trang "Giới thiệu" nhóm thực hiện) | **Nội dung trang web** – chọn trang, sửa, bấm Lưu. Ô để trống = chữ mặc định |
+| Câu hỏi nhanh dưới ô hỏi ở trang chủ (tự lấy câu thí sinh hỏi nhiều; ẩn câu không phù hợp, câu nhập tay) | **Hỏi đáp (FAQ)** – khung "Câu hỏi nhanh ở trang chủ" ở đầu tab |
 | Giới thiệu chi tiết ngành: mô tả, điểm nổi bật, cơ hội việc làm, chương trình học, kỹ năng, cơ sở vật chất, thu nhập khởi điểm, tuyển dụng ngay, hình thức đào tạo, ảnh bìa + thư viện ảnh, nội dung học từng hệ | **Ngành học › Sửa** – khung "Giới thiệu chi tiết ngành" và hàng "Nội dung học ở hệ này" trong bảng theo hệ |
 | Sơ đồ cây Lộ trình học tập (hệ nào học tiếp lên hệ nào) | **Thông tin tuyển sinh › Hệ tuyển sinh › Sửa** – mục "Học tiếp lên hệ nào" |
 | Đăng tin tức tuyển sinh (ảnh bìa, chèn ảnh, ghim, hẹn giờ đăng) | **Tin tức tuyển sinh** |
