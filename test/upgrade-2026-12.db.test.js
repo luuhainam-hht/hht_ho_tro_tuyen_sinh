@@ -323,3 +323,52 @@ test('Câu hỏi nhanh trang chủ: câu hỏi nhiều nổi lên, câu lẻ/có
   await request(app).put('/api/admin/popular-questions').set(H.phongts).send({ mode: 'XYZ' }).expect(400);
   await request(app).put('/api/admin/popular-questions').set(H.phongts).send({ mode: 'AUTO', hidden: [], count: 5 }).expect(200);
 });
+
+test('Đăng ký xét tuyển trực tuyến: chỉ họ tên/SĐT/email/địa chỉ + nguyện vọng; bắt OTP; gửi lại không tạo trùng; cán bộ cập nhật, xuất Excel', async () => {
+  const { majors } = (await request(app).get('/api/handbook/majors').expect(200)).body;
+  const [a, b] = majors.filter((m) => m.levels.length);
+  const phone = '0966777888';
+  const base = { fullName: 'Thí sinh Đăng ký', phone, address: 'Hà Nội', consent: true, wishes: [{ majorCode: a.code, level: a.levels[0] }] };
+  await request(app).post('/api/registrations').send(base).expect(400); // thiếu OTP
+  const otp = async () => {
+    const s = (await request(app).post('/api/appointments/otp/send').send({ phone }).expect(200)).body;
+    return (await request(app).post('/api/appointments/otp/verify').send({ phone, code: s.demoCode }).expect(200)).body.otpToken;
+  };
+  let t = await otp();
+  await request(app).post('/api/registrations').send({ ...base, otpToken: t, wishes: [{ majorCode: a.code, level: 'KHONG_CO' }] }).expect(400);
+  await request(app).post('/api/registrations').send({ ...base, otpToken: t, wishes: [] }).expect(400);
+  await request(app).post('/api/registrations').send({ ...base, otpToken: t, wishes: [1, 2, 3, 4].map(() => ({ majorCode: a.code })) }).expect(400);
+  await request(app).post('/api/registrations').send({ ...base, otpToken: t, consent: false }).expect(400);
+  const r1 = (await request(app).post('/api/registrations').send({ ...base, otpToken: t }).expect(201)).body;
+  assert.match(r1.code, /^DK-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+  assert.equal(r1.updated, false);
+  await request(app).post('/api/registrations').send({ ...base, otpToken: t }).expect(400); // phiếu OTP chỉ dùng 1 lần
+  await ctx.db.query('DELETE FROM otp_requests WHERE phone = ?', [phone]); // bỏ thời gian chờ gửi lại mã
+  t = await otp();
+  const r2 = (await request(app).post('/api/registrations').send({ ...base, otpToken: t, wishes: [{ majorCode: b.code, level: b.levels[0] }, { majorCode: a.code, level: a.levels[0] }] }).expect(201)).body;
+  assert.equal(r2.code, r1.code, 'SĐT đang chờ xử lý: cập nhật bản cũ');
+  assert.equal(r2.updated, true);
+
+  await request(app).get('/api/admin/registrations').set(H.khoacntt).expect(403);
+  const list = (await request(app).get(`/api/admin/registrations?q=${phone}`).set(H.covui).expect(200)).body;
+  assert.equal(list.total, 1);
+  const row = list.items[0];
+  assert.equal(row.wishes.length, 2);
+  assert.equal(row.wishes[0].majorCode, b.code);
+  assert.equal(row.phone_verified, true);
+  assert.deepEqual(Object.keys(row).filter((k) => /cccd|photo|image|file/i.test(k)), [], 'không lưu ảnh/giấy tờ');
+  const byMajor = (await request(app).get(`/api/admin/registrations?majorCode=${encodeURIComponent(a.code)}`).set(H.phongts).expect(200)).body;
+  assert.ok(byMajor.items.some((x) => x.id === row.id));
+  const up = (await request(app).put(`/api/admin/registrations/${row.id}`).set(H.covui).send({ status: 'CONTACTED', note: 'Đã gọi, hẹn thứ Hai' }).expect(200)).body;
+  assert.equal(up.status, 'CONTACTED');
+  assert.equal(up.staff_note, 'Đã gọi, hẹn thứ Hai');
+  await request(app).put(`/api/admin/registrations/${row.id}`).set(H.covui).send({ status: 'XYZ' }).expect(400);
+  const xlsx = await request(app).get('/api/admin/registrations/export?format=xlsx').set(H.phongts).buffer().parse((res, cb) => { const d = []; res.on('data', (c) => d.push(c)); res.on('end', () => cb(null, Buffer.concat(d))); }).expect(200);
+  assert.match(xlsx.headers['content-type'], /spreadsheetml/);
+  const csv = await request(app).get('/api/admin/registrations/export?format=csv').set(H.phongts).expect(200);
+  assert.match(csv.text, /Mã đăng ký/);
+  assert.match(csv.text, new RegExp(r1.code));
+  const audit = (await ctx.db.query(`SELECT action FROM audit_logs WHERE target_type = 'REGISTRATION' ORDER BY id`)).rows.map((x) => x.action);
+  assert.deepEqual(audit.slice(0, 2), ['REGISTRATION_CREATED', 'REGISTRATION_UPDATED']);
+  assert.ok(audit.includes('REGISTRATION_EXPORT'));
+});

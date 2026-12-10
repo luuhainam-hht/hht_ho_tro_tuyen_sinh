@@ -195,6 +195,8 @@
           el('p', {}, 'Hotline: ', el('a', { href: `tel:${(cfg.HOTLINE || '').replace(/\s/g, '')}` }, cfg.HOTLINE || ''), ' · Email: ', el('a', { href: `mailto:${cfg.ADMISSION_EMAIL || ''}` }, cfg.ADMISSION_EMAIL || ''))),
         el('div', {}, el('h2', {}, 'Thí sinh'), el('ul', {},
           el('li', {}, el('a', { href: '/nganh.html' }, 'Tra cứu ngành học')),
+          el('li', {}, el('a', { href: '/so-sanh-nganh.html' }, 'So sánh ngành')),
+          el('li', {}, el('a', { href: '/dang-ky-xet-tuyen.html' }, 'Đăng ký xét tuyển trực tuyến')),
           el('li', {}, el('a', { href: '/tin-tuc.html' }, 'Tin tức tuyển sinh')),
           el('li', {}, el('a', { href: '/lo-trinh.html' }, 'Lộ trình học tập')),
           el('li', {}, el('a', { href: '/ho-so.html' }, 'Danh mục hồ sơ cần nộp')),
@@ -202,7 +204,7 @@
           el('li', {}, el('a', { href: '/hen.html' }, 'Tra cứu lịch hẹn')))),
         el('div', {}, el('h2', {}, 'Kênh chính thức'), el('ul', {},
           el('li', {}, el('a', { href: 'https://hht.edu.vn', rel: 'noopener', target: '_blank' }, 'Website hht.edu.vn')),
-          el('li', {}, el('a', { href: cfg.OFFICIAL_REGISTER_URL || '#', rel: 'noopener', target: '_blank' }, 'Đăng ký xét tuyển trực tuyến')),
+          el('li', {}, el('a', { href: cfg.OFFICIAL_REGISTER_URL || '#', rel: 'noopener', target: '_blank' }, 'Cổng tuyển sinh chính thức')),
           el('li', {}, el('a', { href: cfg.FANPAGE_URL || '#', rel: 'noopener', target: '_blank' }, 'Trang Facebook tuyển sinh')),
           el('li', {}, el('a', { href: '/nguon-du-lieu.html' }, 'Nguồn dữ liệu của hệ thống')),
           el('li', {}, el('a', { href: '/thanh-vien.html' }, 'Nhóm thực hiện sản phẩm'))))),
@@ -348,14 +350,65 @@
     return frag;
   }
 
+
+  /**
+   * So sánh ngành: tối đa 3 ngành lưu ở trình duyệt (localStorage, lỗi thì chỉ giữ trong trang).
+   * Nút "+ So sánh" ở danh sách/chi tiết ngành gọi compare.toggle(); thanh "So sánh (n)" hiện ở cuối trang.
+   */
+  const COMPARE_KEY = 'hht.compare';
+  const COMPARE_MAX = 3;
+  let compareMem = [];
+  const compare = {
+    list() { try { const v = JSON.parse(localStorage.getItem(COMPARE_KEY) || '[]'); return Array.isArray(v) ? v.filter((x) => x && x.code).slice(0, COMPARE_MAX) : []; } catch { return compareMem; } },
+    save(list) { compareMem = list.slice(0, COMPARE_MAX); try { localStorage.setItem(COMPARE_KEY, JSON.stringify(compareMem)); } catch { /* chế độ riêng tư */ } document.dispatchEvent(new CustomEvent('hht-compare')); },
+    has(code) { return compare.list().some((x) => x.code === code); },
+    toggle(code, name) {
+      const list = compare.list();
+      if (list.some((x) => x.code === code)) { compare.save(list.filter((x) => x.code !== code)); return false; }
+      if (list.length >= COMPARE_MAX) { toast(`Chỉ so sánh tối đa ${COMPARE_MAX} ngành. Bỏ bớt một ngành trước.`, 'error'); return null; }
+      compare.save([...list, { code, name }]); return true;
+    },
+    url(list = compare.list()) { return `/so-sanh-nganh.html?nganh=${list.map((x) => encodeURIComponent(x.code)).join(',')}`; },
+    /** Thanh dưới cùng trang: tên các ngành đã chọn + nút Xem so sánh. */
+    tray() {
+      let bar = document.getElementById('compare-tray');
+      const list = compare.list();
+      // Chỉ hiện ở trang Ngành học và Chi tiết ngành (không che biểu mẫu đặt lịch, đăng ký…).
+      if (!list.length || !/^\/nganh(-chi-tiet)?(\.html)?$/.test(location.pathname)) { bar?.remove(); return; }
+      const node = el('div', { id: 'compare-tray', class: 'compare-tray', role: 'region', 'aria-label': 'Ngành đang chọn để so sánh' },
+        el('strong', {}, `So sánh (${list.length}/${COMPARE_MAX}):`),
+        el('span', { class: 'compare-tray__names' }, list.map((x) => el('span', { class: 'chip' }, x.name || x.code,
+          el('button', { type: 'button', class: 'chip-x', 'data-action': 'compare-remove', 'data-code': x.code, 'aria-label': `Bỏ ${x.name || x.code}` }, '×')))),
+        el('a', { class: 'btn btn--sm btn--primary', href: compare.url(list) }, list.length > 1 ? 'Xem so sánh' : 'Chọn thêm ngành để so sánh'),
+        el('button', { type: 'button', class: 'btn btn--sm btn--ghost', 'data-action': 'compare-clear' }, 'Bỏ hết'));
+      if (bar) bar.replaceWith(node); else document.body.append(node);
+    },
+    /** Nút bật/tắt dùng ở danh sách và trang chi tiết. */
+    button(code, name, { small = true } = {}) {
+      const on = compare.has(code);
+      return el('button', { type: 'button', class: `btn ${small ? 'btn--sm ' : ''}btn-compare${on ? ' is-on' : ''}`, 'data-action': 'compare-toggle', 'data-code': code, 'data-name': name, 'aria-pressed': String(on) }, on ? '✓ Đang so sánh' : '+ So sánh');
+    },
+  };
+  document.addEventListener('hht-compare', () => {
+    compare.tray();
+    $$('[data-action="compare-toggle"]').forEach((b) => { const on = compare.has(b.dataset.code); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? '✓ Đang so sánh' : '+ So sánh'; });
+  });
+  if (window.actionDelegate) {
+    actionDelegate.register({
+      'compare-toggle': (b) => { compare.toggle(b.dataset.code, b.dataset.name); },
+      'compare-remove': (b) => { compare.save(compare.list().filter((x) => x.code !== b.dataset.code)); },
+      'compare-clear': () => compare.save([]),
+    });
+  }
+
   // Script nằm cuối <body> nên khung đầu trang đã có trong DOM: vẽ ngay, không đợi DOMContentLoaded,
   // để trình duyệt không kịp vẽ trang thiếu đầu trang rồi đẩy nội dung xuống (giật trang – CLS).
-  function mountLayout() { renderHeader(); applyContent(); renderFooter(); mountChatLauncher(); }
+  function mountLayout() { renderHeader(); applyContent(); renderFooter(); mountChatLauncher(); compare.tray(); }
   if (document.querySelector('[data-layout="header"]') || document.readyState !== 'loading') mountLayout();
   else document.addEventListener('DOMContentLoaded', mountLayout);
   if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
 
-  Object.assign(window, { $, $$, el, toast, confirmDialog, openChat, hht: { LEVEL_SHORT, fmtDate, weekday, money, params, meta, resetMeta, facultyLink, feeBox, content, contentLines, applyContent, tabsView, richText } });
+  Object.assign(window, { $, $$, el, toast, confirmDialog, openChat, hht: { LEVEL_SHORT, fmtDate, weekday, money, params, meta, resetMeta, facultyLink, feeBox, content, contentLines, applyContent, tabsView, richText, compare } });
 })();

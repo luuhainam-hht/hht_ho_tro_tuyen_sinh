@@ -218,6 +218,8 @@
           el('button', { class: 'btn btn--tag', 'data-action': 'ask', 'data-question': `Ngành ${m.name} học những gì, ra trường làm gì?`, 'data-major': m.code }, 'Hỏi thêm về ngành này'),
           el('a', { class: 'btn', href: `/lien-he.html?major=${encodeURIComponent(m.code)}#tu-van` }, 'Tư vấn với cán bộ'),
           el('a', { class: 'btn', href: `/ho-so.html?major=${encodeURIComponent(m.code)}` }, 'Xem hồ sơ cần nộp'),
+          hht.compare.button(m.code, m.name, { small: false }),
+          q?.status === 'FULL' ? null : el('a', { class: 'btn btn--tag', href: `/dang-ky-xet-tuyen.html?major=${encodeURIComponent(m.code)}` }, 'Đăng ký xét tuyển'),
           q?.status === 'FULL' ? null : el('a', { class: 'btn btn--primary', href: `/dat-lich.html?major=${encodeURIComponent(m.code)}` }, 'Đặt lịch nộp hồ sơ'))),
       m.related?.length ? el('div', { class: 'panel' }, el('h3', {}, 'Cùng khoa'),
         el('ul', {}, m.related.map((r) => el('li', {}, el('a', { href: `/nganh-chi-tiet.html?code=${encodeURIComponent(r.code)}` }, r.name))))) : null);

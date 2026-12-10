@@ -20,6 +20,7 @@ const LIMITS = Object.freeze({
   handoff: [60 * MINUTE_MS, 10, 'Bạn đã gửi nhiều câu hỏi cho cán bộ, vui lòng chờ phản hồi.'],
   recommend: [10 * MINUTE_MS, 20, 'Bạn làm bài gợi ý ngành quá nhiều lần, vui lòng thử lại sau.'],
   booking: [60 * MINUTE_MS, 5, 'Bạn đặt lịch quá nhiều lần trong 1 giờ.'],
+  register: [60 * MINUTE_MS, 5, 'Bạn gửi đăng ký quá nhiều lần trong 1 giờ.'],
   codeLookup: [10 * MINUTE_MS, 20, 'Bạn tra cứu mã hẹn quá nhiều lần, vui lòng thử lại sau.'],
   codeRecover: [30 * MINUTE_MS, 6, 'Bạn thử lấy lại mã hẹn quá nhiều lần, vui lòng thử lại sau 30 phút hoặc gọi hotline.'],
   otp: [60 * MINUTE_MS, 15, 'Bạn yêu cầu mã xác thực quá nhiều lần, vui lòng thử lại sau 1 giờ hoặc gọi hotline.'],

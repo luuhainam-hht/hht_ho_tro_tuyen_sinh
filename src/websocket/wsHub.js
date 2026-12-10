@@ -20,6 +20,8 @@ const EVENTS = Object.freeze([
   'APPOINTMENT_CHECKED_IN',
   'APPOINTMENT_COMPLETED',
   'APPOINTMENT_NO_SHOW',
+  'REGISTRATION_CREATED',
+  'REGISTRATION_UPDATED',
   'CONFIG_UPDATED',
   'AI_KEYS_UPDATED',
   'CATALOG_UPDATED', // ngành, hồ sơ, đợt nhận hồ sơ, liên hệ do Phòng Tuyển sinh/Khoa sửa

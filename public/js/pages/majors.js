@@ -107,6 +107,7 @@
     const rows = majors.map((m) => el('tr', {},
       el('td', { class: 'name-cell' }, el('a', { href: `/nganh-chi-tiet.html?code=${encodeURIComponent(m.code)}` }, m.name),
         quotaTag(m.quota_status),
+        el('div', { class: 'name-actions' }, hht.compare.button(m.code, m.name)),
         m.listed_in_latest_table ? null : el('div', { class: 'small muted' }, 'Không có trong bảng ngành 08/2026 – hỏi lại trường')),
       el('td', { class: 'small' }, hht.facultyLink(m.faculty, siteConfig)),
       levelCells(m),

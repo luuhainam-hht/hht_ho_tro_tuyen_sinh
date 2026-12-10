@@ -317,6 +317,35 @@ const MIGRATIONS = [
           ALTER TABLE admission_levels ADD COLUMN IF NOT EXISTS university_path BOOLEAN NOT NULL DEFAULT FALSE;
           UPDATE admission_levels SET university_path = TRUE WHERE code IN ('CAO_DANG', 'HE_9_PLUS');`,
   },
+  {
+    // Đăng ký xét tuyển trực tuyến: chỉ thông tin liên hệ + nguyện vọng (không nhận ảnh, CCCD, giấy tờ).
+    id: '2026-12-10c-online-registrations',
+    sql: `CREATE TABLE IF NOT EXISTS online_registrations (
+            id              BIGSERIAL PRIMARY KEY,
+            code            TEXT NOT NULL UNIQUE,
+            full_name       TEXT NOT NULL CHECK (char_length(full_name) BETWEEN 1 AND 100),
+            phone           TEXT NOT NULL,
+            phone_verified  BOOLEAN NOT NULL DEFAULT FALSE,
+            email           TEXT,
+            address         TEXT,
+            wishes          JSONB NOT NULL DEFAULT '[]'::jsonb,
+            status          TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW', 'CONTACTED', 'CONFIRMED', 'CANCELLED')),
+            staff_note      TEXT NOT NULL DEFAULT '',
+            handled_by      BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            handled_at      TIMESTAMPTZ,
+            consent         BOOLEAN NOT NULL,
+            visitor_hash    TEXT,
+            admission_year  TEXT,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_registrations_status ON online_registrations (status, created_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_registrations_phone ON online_registrations (phone);
+          ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_target_type_check;
+          ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR',
+            'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD',
+            'NEWS', 'SITE_CONTENT', 'MEDIA', 'REGISTRATION'));`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {

@@ -56,6 +56,8 @@ Nếu tab báo *"Tài khoản của bạn chưa được gắn với thẻ nào"
 | Câu hỏi khảo sát gợi ý ngành 2 tầng | **Câu hỏi khảo sát** |
 | Tư vấn với cán bộ: ai nhận tư vấn, tư vấn hệ nào, tối đa bao nhiêu người, san sẻ khi quá tải | **Phân công tư vấn**. Yêu cầu của thí sinh hiện ở **Câu hỏi chờ cán bộ** (cán bộ tích "Chỉ yêu cầu giao cho tôi") |
 | Báo cáo cho lãnh đạo (so sánh kỳ trước, phễu, chỉ tiêu theo khoa/ngành, hiệu suất tư vấn, in PDF) | **Báo cáo lãnh đạo** (Lãnh đạo, Phòng Tuyển sinh, Quản trị) |
+| Thí sinh đăng ký xét tuyển trực tuyến (chỉ họ tên, SĐT đã xác thực OTP, email, địa chỉ, 1–3 nguyện vọng – không nhận ảnh/CCCD): gọi xác nhận, đổi trạng thái, ghi chú, xuất Excel/CSV | **Đăng ký xét tuyển** (Phòng Tuyển sinh, Cán bộ tư vấn, Lãnh đạo, Quản trị). Trang công khai: `/dang-ky-xet-tuyen.html` |
+| So sánh ngành (thí sinh bấm "+ So sánh" ở 2–3 ngành) | Không cần cấu hình: lấy từ dữ liệu ở **Ngành học › Sửa**. Trang công khai: `/so-sanh-nganh.html` |
 | Gửi OTP qua Zalo OA (App ID, App Secret, mẫu tin) | **Cấu hình & nhật ký › Gửi mã qua Zalo** (Quản trị hệ thống) |
 
 **San sẻ tải tư vấn:** mỗi cán bộ có "Tối đa N người" = số yêu cầu đang mở nhận cùng lúc. Thí sinh chọn cô A mà cô A đã đủ N người → yêu cầu tự chuyển cho cán bộ **cùng tư vấn hệ đó** đang ít việc nhất (nếu bật "Tự san sẻ" và cô A cho phép san sẻ). Thí sinh được báo rõ đã chuyển cho ai. Phòng Tuyển sinh bấm **San sẻ bớt** để chuyển phần vượt mức có sẵn, hoặc giao tay từng yêu cầu ở tab Câu hỏi chờ cán bộ. Gắn thẻ cán bộ với tài khoản (tab Đội ngũ tư vấn) để cán bộ tự thấy yêu cầu của mình.

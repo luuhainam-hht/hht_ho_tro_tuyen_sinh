@@ -90,6 +90,9 @@ function createApp(c) {
   app.use('/api/news', content.newsRoutes(deps));
   app.use('/api/media', content.mediaRoutes(deps));
   app.use('/api/consult', content.consultRoutes(deps));
+  const registration = require('./routes/registrationRoutes');
+  app.use('/api/registrations', registration.publicRegistrationRoutes(deps));
+  app.use('/api/admin/registrations', staff, registration.adminRegistrationRoutes(deps));
   app.use('/api/admin/news', staff, adminContent.adminNewsRoutes(deps));
   app.use('/api/admin/media', staff, adminContent.adminMediaRoutes(deps));
   app.use('/api/admin/site-content', staff, adminContent.adminSiteContentRoutes(deps));
