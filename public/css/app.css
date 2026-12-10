@@ -838,9 +838,9 @@ td.custom-support { text-align: left; }
 .zalo-steps { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
 .zalo-steps .badge { min-width: 44px; text-align: center; }
 
-/* Đầu trang: 9 mục menu + nút "Đặt lịch" không đủ chỗ ở màn ≤ 1320px (logo bị menu đè) -> gom menu vào nút ☰ sớm hơn. */
+/* Đầu trang: 10 mục menu + nút "Đặt lịch" không đủ chỗ ở màn ≤ 1380px (logo bị menu đè) -> gom menu vào nút ☰ sớm hơn. */
 .brand-logo--full { max-width: 100%; }
-@media (max-width: 1320px) {
+@media (max-width: 1380px) {
   .site-header .wrap { position: relative; }
   .site-header .nav { display: none; position: absolute; top: 100%; left: 0; right: 0; background: #fff; flex-direction: column; padding: 8px 16px 16px; border-bottom: 1px solid var(--line); box-shadow: 0 6px 12px rgba(31,41,51,.08); }
   .site-header .nav[data-open='true'] { display: flex; }
@@ -1036,3 +1036,4 @@ td.custom-support { text-align: left; }
 @media print { .admin-side, .admin-top button, .toolbar, .no-print { display: none !important; } .admin-main { padding: 0 !important; } }
 .consult-form { display: grid; gap: 6px; } .consult-form input[type=number] { width: 5.5rem; display: inline-block; }
 .consult-form label.small { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; } .news-cover-ph { text-decoration: none; } a.news-cover { text-decoration: none; }
+.chip--hot::before { content: '🔥 '; font-size: 0.8em; }

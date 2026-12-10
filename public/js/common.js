@@ -114,7 +114,7 @@
   // [đường dẫn, chữ mặc định, khóa nội dung (Phòng Tuyển sinh sửa ở Quản trị › Nội dung trang web)]. Mục "Giới thiệu" cố định.
   const NAV = [
     ['/', 'Trang chủ', 'nav.home'], ['/nganh.html', 'Ngành học', 'nav.majors'], ['/tin-tuc.html', 'Tin tức', 'nav.news'], ['/ho-so.html', 'Hồ sơ', 'nav.docs'],
-    ['/lich-tuyen-sinh.html', 'Lịch tuyển sinh', 'nav.schedule'], ['/cam-nang.html', 'Hỏi đáp', 'nav.faq'], ['/goi-y-nganh.html', 'Gợi ý ngành', 'nav.recommend'],
+    ['/lich-tuyen-sinh.html', 'Lịch tuyển sinh', 'nav.schedule'], ['/cam-nang.html', 'Hỏi đáp', 'nav.faq'], ['/goi-y-nganh.html', 'Gợi ý ngành', 'nav.recommend'], ['/lo-trinh.html', 'Lộ trình học', 'nav.roadmap'],
     ['/thanh-vien.html', 'Giới thiệu', null], ['/lien-he.html', 'Liên hệ', 'nav.contact'],
   ];
 

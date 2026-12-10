@@ -137,7 +137,10 @@ function createHandbookService({ db, configService, feeService = null, quotaServ
    * hệ (trình độ đầu vào được học, hệ học tiếp, thời gian học) + nếu chọn ngành: thời gian, nội dung học từng hệ, nghề nghiệp.
    */
   async function roadmap({ majorCode = null } = {}) {
-    const levels = activeLevels().map((l) => ({ code: l.code, abbr: l.abbr, shortName: l.shortName, name: l.name, description: l.description || '', educationLevels: l.educationLevels || [], nextLevels: l.nextLevels || [] }));
+    const levels = activeLevels().map((l) => ({
+      code: l.code, abbr: l.abbr, shortName: l.shortName, name: l.name, description: l.description || '', educationLevels: l.educationLevels || [], nextLevels: l.nextLevels || [],
+      roadmapNote: l.roadmapNote || '', roadmapDuration: l.roadmapDuration || '', universityPath: l.universityPath === true,
+    }));
     const { rows: dur } = await db.query('SELECT level, mode() WITHIN GROUP (ORDER BY duration) AS d FROM major_programs WHERE duration IS NOT NULL GROUP BY level');
     const typical = Object.fromEntries(dur.map((r) => [r.level, r.d]));
     let major = null;

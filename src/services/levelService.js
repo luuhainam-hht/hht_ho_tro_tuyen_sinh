@@ -14,6 +14,7 @@ const CODE_RE = /^[A-Z][A-Z0-9_]{1,29}$/;
 const toLevel = (r) => ({
   code: r.code, abbr: r.abbr, shortName: r.short_name, name: r.name, description: r.description || '',
   educationLevels: r.education_levels || [], orderNo: r.order_no, isActive: r.is_active, nextLevels: r.next_levels || [],
+  roadmapNote: r.roadmap_note || '', roadmapDuration: r.roadmap_duration || '', universityPath: r.university_path === true,
 });
 
 /** Mã hệ tự sinh từ tên viết tắt khi cán bộ không nhập: "Liên thông ĐH" -> "LIEN_THONG_DH". */
@@ -58,6 +59,17 @@ function createLevelService({ db, broadcast = () => {}, logger = console }) {
       if (!body.educationLevels.length) throw new HttpError(400, 'Chọn ít nhất một trình độ đầu vào được học hệ này');
       out.education_levels = [...new Set(body.educationLevels)];
     }
+    if (body?.roadmapNote !== undefined) {
+      const t = String(body.roadmapNote ?? '').trim();
+      if (t.length > 300) throw new HttpError(400, 'Ghi chú trên sơ đồ không quá 300 ký tự');
+      out.roadmap_note = t;
+    }
+    if (body?.roadmapDuration !== undefined) {
+      const t = String(body.roadmapDuration ?? '').trim();
+      if (t.length > 60) throw new HttpError(400, 'Thời gian hiển thị không quá 60 ký tự');
+      out.roadmap_duration = t;
+    }
+    if (body?.universityPath !== undefined) out.university_path = body.universityPath === true;
     if (body?.nextLevels !== undefined) {
       if (!Array.isArray(body.nextLevels) || body.nextLevels.length > 10 || !body.nextLevels.every((x) => typeof x === 'string' && CODE_RE.test(x))) throw new HttpError(400, 'Hệ học tiếp không hợp lệ');
       out.next_levels = [...new Set(body.nextLevels)];

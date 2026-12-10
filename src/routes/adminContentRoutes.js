@@ -42,6 +42,25 @@ function adminSiteContentRoutes({ siteContentService }) {
   return r;
 }
 
+/** Câu hỏi nhanh trang chủ theo câu hỏi thực tế: xem xếp hạng, ẩn/hiện câu, chọn chế độ và số câu. */
+function adminPopularRoutes({ popularQuestionService, configService }) {
+  const r = express.Router();
+  r.use(requirePermission('SITE_CONTENT'));
+  r.get('/', ah(async (_req, res) => res.json(await popularQuestionService.adminView())));
+  r.put('/', ah(async (req, res) => {
+    const o = { actorId: req.user.id, ip: req.ip };
+    const b = req.body || {};
+    if (b.mode !== undefined) await configService.update('POPULAR_QUESTIONS_MODE', String(b.mode), o);
+    if (b.count !== undefined) await configService.update('POPULAR_QUESTIONS_COUNT', String(b.count), o);
+    if (b.days !== undefined) await configService.update('POPULAR_QUESTIONS_DAYS', String(b.days), o);
+    if (b.minSessions !== undefined) await configService.update('POPULAR_QUESTIONS_MIN_SESSIONS', String(b.minSessions), o);
+    if (b.hidden !== undefined) await configService.update('POPULAR_QUESTIONS_HIDDEN', JSON.stringify(Array.isArray(b.hidden) ? b.hidden.map(String) : []), o);
+    popularQuestionService.invalidate();
+    res.json(await popularQuestionService.adminView());
+  }));
+  return r;
+}
+
 function adminSurveyRoutes({ siteContentService, surveyService }) {
   const r = express.Router();
   r.use(requirePermission('SITE_CONTENT'));
@@ -74,4 +93,4 @@ function adminReportRoutes({ analyticsService }) {
   return r;
 }
 
-module.exports = { adminNewsRoutes, adminMediaRoutes, adminSiteContentRoutes, adminSurveyRoutes, adminConsultRoutes, adminReportRoutes };
+module.exports = { adminPopularRoutes, adminNewsRoutes, adminMediaRoutes, adminSiteContentRoutes, adminSurveyRoutes, adminConsultRoutes, adminReportRoutes };

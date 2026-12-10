@@ -136,6 +136,11 @@ const KEY_VALIDATORS = {
   },
   TWO_FACTOR_REQUIRED: (v) => { if (!['NONE', 'SUPER_ADMIN', 'MANAGERS', 'ALL'].includes(v)) throw new HttpError(400, 'Bắt buộc 2 lớp chỉ nhận NONE, SUPER_ADMIN, MANAGERS hoặc ALL'); },
   NOTIFY_LOGINS: (v) => { if (!['ALL', 'ADMIN', 'OFF'].includes(v)) throw new HttpError(400, 'Báo đăng nhập chỉ nhận ALL, ADMIN hoặc OFF'); },
+  POPULAR_QUESTIONS_MODE: (v) => { if (!['AUTO', 'MIXED', 'MANUAL'].includes(v)) throw new HttpError(400, 'Câu hỏi nhanh chỉ nhận AUTO, MIXED hoặc MANUAL'); },
+  POPULAR_QUESTIONS_HIDDEN: (v) => {
+    let a; try { a = JSON.parse(v); } catch { throw new HttpError(400, 'Danh sách câu bị ẩn phải là mảng JSON'); }
+    if (!Array.isArray(a) || a.length > 300 || !a.every((x) => typeof x === 'string' && x.length <= 200)) throw new HttpError(400, 'Danh sách câu bị ẩn phải là mảng chữ (tối đa 300 câu)');
+  },
   OTP_MODE: (v) => { if (!['DEMO', 'SMS', 'ZALO', 'ZALO_SMS'].includes(v)) throw new HttpError(400, 'Cách gửi OTP chỉ nhận DEMO, SMS, ZALO hoặc ZALO_SMS'); },
   ZALO_ZNS_EXTRA_DATA: (v) => { if (v) { let o; try { o = JSON.parse(v); } catch { throw new HttpError(400, 'Tham số thêm cho mẫu Zalo phải là JSON, vd {"minutes":"{minutes}"}'); } if (!o || typeof o !== 'object' || Array.isArray(o)) throw new HttpError(400, 'Tham số thêm cho mẫu Zalo phải là đối tượng JSON'); } },
   APPOINTMENT_REMIND_CHANNEL: (v) => { if (!['ZALO', 'SMS', 'ZALO_SMS'].includes(v)) throw new HttpError(400, 'Kênh nhắc lịch chỉ nhận ZALO, SMS hoặc ZALO_SMS'); },

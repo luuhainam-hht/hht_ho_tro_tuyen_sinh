@@ -94,6 +94,7 @@ function createApp(c) {
   app.use('/api/admin/media', staff, adminContent.adminMediaRoutes(deps));
   app.use('/api/admin/site-content', staff, adminContent.adminSiteContentRoutes(deps));
   app.use('/api/admin/survey', staff, adminContent.adminSurveyRoutes(deps));
+  app.use('/api/admin/popular-questions', staff, adminContent.adminPopularRoutes(deps));
   app.use('/api/admin/consult', staff, adminContent.adminConsultRoutes(deps));
   app.use('/api/admin/reports', staff, adminContent.adminReportRoutes(deps));
   app.use('/api', require('./routes/publicRoutes')(deps)); // mount trần: luôn SAU CÙNG

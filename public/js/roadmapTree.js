@@ -8,7 +8,8 @@
   'use strict';
   const EDU = { THCS: 'Tốt nghiệp lớp 9 (THCS)', THPT: 'Tốt nghiệp lớp 12 (THPT)', HIGHER: 'Đã có bằng Trung cấp / Cao đẳng / Đại học' };
   const ns = 'http://www.w3.org/2000/svg';
-  const isCollege = (l) => l.code === 'CAO_DANG' || l.code === 'HE_9_PLUS' || /cao đẳng/i.test(l.name);
+  // Hệ nối lên "Liên thông Đại học": Phòng Tuyển sinh tích ở Quản trị › Lộ trình học tập (dữ liệu cũ: đoán theo tên hệ).
+  const isCollege = (l) => (l.universityPath !== undefined ? l.universityPath : (l.code === 'CAO_DANG' || l.code === 'HE_9_PLUS' || /cao đẳng/i.test(l.name)));
   const clip = (s, n = 140) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s || '');
 
   /** Dựng tầng: trả { rows: [[node]], edges: [[fromId, toId, dashed]] } – rows[0] là tầng dưới cùng. */
@@ -35,7 +36,7 @@
       const p = prog[l.code] || {};
       return {
         id: l.code, kind: 'level', title: l.shortName === l.abbr ? l.shortName : `${l.shortName}`, abbr: l.abbr,
-        duration: p.duration || l.typicalDuration || '', text: clip(p.studyContent || l.description || l.name),
+        duration: p.duration || l.roadmapDuration || l.typicalDuration || '', text: clip(p.studyContent || l.roadmapNote || l.description || l.name),
       };
     };
     const maxD = Math.max(1, ...depth.values());

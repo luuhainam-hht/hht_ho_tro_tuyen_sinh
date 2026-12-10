@@ -273,3 +273,52 @@ test('Cấu hình API Zalo OA trên trang quản trị: App ID, App Secret (mã 
   const cleared = (await request(app).put('/api/admin/system/zalo/app').set(H.quantri).send({ clearAppSecret: true, otpMode: 'DEMO' }).expect(200)).body;
   assert.equal(cleared.appConfigured, false);
 });
+
+test('Sơ đồ lộ trình cấu hình được: đầu vào, học tiếp, liên thông ĐH, thời gian, ghi chú', async () => {
+  await request(app).put('/api/admin/catalog/levels/TRUNG_CAP').set(H.lanhdao).send({ universityPath: true }).expect(403);
+  await request(app).put('/api/admin/catalog/levels/TRUNG_CAP').set(H.phongts).send({ roadmapNote: 'Học 2 năm, có bằng Trung cấp', roadmapDuration: '2 năm', universityPath: false, nextLevels: ['CAO_DANG'] }).expect(200);
+  await request(app).put('/api/admin/catalog/levels/CAO_DANG').set(H.phongts).send({ universityPath: true }).expect(200);
+  await request(app).put('/api/admin/catalog/levels/SO_CAP').set(H.phongts).send({ roadmapNote: 'x'.repeat(301) }).expect(400);
+  const r = (await request(app).get('/api/handbook/roadmap').expect(200)).body;
+  const tc = r.levels.find((l) => l.code === 'TRUNG_CAP');
+  assert.equal(tc.roadmapNote, 'Học 2 năm, có bằng Trung cấp');
+  assert.equal(tc.roadmapDuration, '2 năm');
+  assert.equal(tc.universityPath, false);
+  assert.equal(r.levels.find((l) => l.code === 'CAO_DANG').universityPath, true);
+});
+
+test('Câu hỏi nhanh trang chủ: câu hỏi nhiều nổi lên, câu lẻ/có thông tin cá nhân không hiện, ẩn được, chế độ nhập tay', async () => {
+  const { normalizeQuestion, acceptable } = require('../src/services/popularQuestionService');
+  assert.equal(normalizeQuestion('  Học phí BAO NHIÊU ạ??'), 'học phí bao nhiêu ạ');
+  assert.equal(acceptable('Số của em là [số điện thoại] tư vấn giúp em'), false);
+  assert.equal(acceptable('xem https://abc.vn có không'), false);
+  assert.equal(acceptable('alo'), false);
+  const ask = async (q, i, source = 'RAG', rating = null) => {
+    const sid = require('crypto').randomUUID();
+    await ctx.db.query('INSERT INTO chat_sessions (id, visitor_hash) VALUES (?, ?)', [sid, `v${i}`]);
+    await ctx.db.query("INSERT INTO chat_messages (session_id, role, content) VALUES (?, 'USER', ?)", [sid, q]);
+    await ctx.db.query("INSERT INTO chat_messages (session_id, role, content, source, rating, created_at) VALUES (?, 'ASSISTANT', 'Trả lời', ?, ?, now() + interval '1 second')", [sid, source, rating]);
+  };
+  for (let i = 0; i < 5; i += 1) await ask(i % 2 ? 'Trường có xe buýt đưa đón không' : 'trường có xe buýt đưa đón không?', i);
+  for (let i = 0; i < 3; i += 1) await ask('Học ngành ô tô ra làm gì', 10 + i);
+  for (let i = 0; i < 2; i += 1) await ask('Câu hỏi chỉ hai người hỏi thôi', 20 + i);
+  for (let i = 0; i < 4; i += 1) await ask('Câu trợ lý không trả lời được', 30 + i, 'FALLBACK');
+  ctx.c.popularQuestionService.invalidate();
+  const home = (await request(app).get('/api/handbook/popular-questions').expect(200)).body;
+  assert.equal(home.items[0].question, 'Trường có xe buýt đưa đón không?', 'câu nhiều người hỏi nhất đứng đầu, gộp cách viết');
+  assert.equal(home.items[0].sessions, 5);
+  assert.ok(home.items.some((x) => x.question === 'Học ngành ô tô ra làm gì?'));
+  assert.ok(!home.items.some((x) => /hai người|không trả lời/.test(x.question)));
+  assert.ok(home.items.some((x) => x.source === 'PINNED'), 'chưa đủ câu thì bù bằng câu nhập tay');
+  await request(app).put('/api/admin/popular-questions').set(H.lanhdao).send({ hidden: [] }).expect(403);
+  const adm = (await request(app).put('/api/admin/popular-questions').set(H.phongts).send({ hidden: ['Trường có xe buýt đưa đón không?'], count: 3 }).expect(200)).body;
+  assert.ok(adm.items.find((x) => x.question.startsWith('Trường có xe buýt')).hidden);
+  const h2 = (await request(app).get('/api/handbook/popular-questions').expect(200)).body;
+  assert.equal(h2.items.length, 3);
+  assert.ok(!h2.items.some((x) => x.question.startsWith('Trường có xe buýt')));
+  await request(app).put('/api/admin/popular-questions').set(H.phongts).send({ mode: 'MANUAL' }).expect(200);
+  const h3 = (await request(app).get('/api/handbook/popular-questions').expect(200)).body;
+  assert.ok(h3.items.every((x) => x.source === 'PINNED'));
+  await request(app).put('/api/admin/popular-questions').set(H.phongts).send({ mode: 'XYZ' }).expect(400);
+  await request(app).put('/api/admin/popular-questions').set(H.phongts).send({ mode: 'AUTO', hidden: [], count: 5 }).expect(200);
+});

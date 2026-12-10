@@ -308,6 +308,15 @@ const MIGRATIONS = [
             'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD',
             'NEWS', 'SITE_CONTENT', 'MEDIA'));`,
   },
+  {
+    // Sơ đồ lộ trình cấu hình được (Quản trị › Lộ trình học tập): ghi chú hiện trên nút của hệ, thời gian hiển thị,
+    // hệ nào nối lên "Liên thông Đại học" (trước đây đoán theo tên hệ).
+    id: '2026-12-10b-roadmap-config',
+    sql: `ALTER TABLE admission_levels ADD COLUMN IF NOT EXISTS roadmap_note TEXT NOT NULL DEFAULT '';
+          ALTER TABLE admission_levels ADD COLUMN IF NOT EXISTS roadmap_duration TEXT NOT NULL DEFAULT '';
+          ALTER TABLE admission_levels ADD COLUMN IF NOT EXISTS university_path BOOLEAN NOT NULL DEFAULT FALSE;
+          UPDATE admission_levels SET university_path = TRUE WHERE code IN ('CAO_DANG', 'HE_9_PLUS');`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {

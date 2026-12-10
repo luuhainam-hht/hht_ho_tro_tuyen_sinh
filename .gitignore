@@ -14,3 +14,4 @@ test-alert-ketqua.txt
 
 # Bien moi truong cho Render (chua khoa bi mat) - khong dua len GitHub
 .env.render
+_to_delete/

@@ -7,7 +7,7 @@ const { LEVELS, AUDIENCES } = require('../constants/catalog');
 
 const { sendPhoto } = require('./adminContactCardRoutes');
 
-module.exports = function handbookRoutes({ handbookService, contactCardService }) {
+module.exports = function handbookRoutes({ popularQuestionService = null, handbookService, contactCardService }) {
   const r = express.Router();
   r.get('/overview', ah(async (_req, res) => res.json(await handbookService.overview())));
   r.get('/majors', ah(async (req, res) => res.json({
@@ -33,6 +33,11 @@ module.exports = function handbookRoutes({ handbookService, contactCardService }
     const p = await contactCardService.photo(v.idParam(req.params));
     // URL có ?v=<phiên bản ảnh>: đổi ảnh là đổi URL -> cache dài hạn an toàn.
     sendPhoto(res, p, { cache: String(req.query.v) === String(p.version) ? 'public, max-age=31536000, immutable' : 'public, max-age=300' });
+  }));
+  // Câu hỏi nhanh trang chủ: câu thí sinh hỏi nhiều nhất (popularQuestionService), cache ngắn ở trình duyệt.
+  r.get('/popular-questions', ah(async (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json(popularQuestionService ? await popularQuestionService.forHome() : { mode: 'MANUAL', items: [] });
   }));
   r.get('/roadmap', ah(async (req, res) => res.json(await handbookService.roadmap({ majorCode: v.str(req.query, 'major', { max: 60 }) }))));
   r.get('/fees', ah(async (_req, res) => res.json(await handbookService.commonFees())));

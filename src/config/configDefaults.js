@@ -113,6 +113,11 @@ const CONFIG_DEFAULTS = [
   ...group('RECOMMEND'),
   C('RECOMMEND_WEIGHTS', '{"riasec":0.6,"subject":0.25,"preference":0.15}', 'JSON', 'Trọng số gợi ý ngành', 'Trọng số chấm điểm gợi ý ngành (tổng = 1)'),
   C('RECOMMEND_SURVEY_WEIGHTS', '{"interest":0.4,"subject":0.2,"work":0.2,"priority":0.2,"tier2":0.3}', 'JSON', 'Trọng số khảo sát gợi ý ngành', 'Tầng 1: lĩnh vực quan tâm (interest), môn thế mạnh (subject), kiểu công việc (work), yếu tố quan trọng (priority). tier2 = tỉ trọng các câu tầng 2 khi chốt ngành (0–1)'),
+  C('POPULAR_QUESTIONS_MODE', 'AUTO', 'STRING', 'Câu hỏi nhanh trang chủ', 'AUTO = câu thí sinh hỏi nhiều nhất (bù bằng câu nhập tay khi chưa đủ); MIXED = câu nhập tay đứng trước rồi tới câu hỏi nhiều; MANUAL = chỉ câu nhập tay'),
+  C('POPULAR_QUESTIONS_COUNT', 5, 'INT', 'Số câu hỏi nhanh', 'Số nút câu hỏi nhanh dưới ô hỏi ở trang chủ', { min: 1, max: 10 }),
+  C('POPULAR_QUESTIONS_DAYS', 60, 'INT', 'Tính câu hỏi nhiều trong (ngày)', 'Chỉ đếm câu hỏi trong số ngày gần nhất này – câu hỏi theo mùa tuyển sinh tự thay đổi', { min: 1, max: 365 }),
+  C('POPULAR_QUESTIONS_MIN_SESSIONS', 3, 'INT', 'Câu tự gõ: tối thiểu số người hỏi', 'Câu thí sinh tự gõ chỉ được hiện khi ít nhất từng ấy phiên khác nhau hỏi (câu trả lời khớp Hỏi đáp đã duyệt thì không cần)', { min: 1, max: 100 }),
+  C('POPULAR_QUESTIONS_HIDDEN', '[]', 'JSON', 'Câu hỏi nhanh bị ẩn', 'Danh sách câu Phòng Tuyển sinh không muốn hiện ở trang chủ (sửa ở Nội dung trang web › Trang chủ)'),
   C('RECOMMEND_TOP_N', 3, 'INT', 'Số ngành gợi ý', 'Số ngành gợi ý', { min: 1, max: 10 }),
   C('RECOMMEND_PRIORITY_BOOST', 0.08, 'NUMBER', 'Mức ưu tiên ngành chỉ tiêu cao', 'Cộng thêm điểm (0–0,3) cho ngành được đánh dấu "Ưu tiên gợi ý" và ngành có tổng chỉ tiêu cao / còn nhiều suất; 0 = không ưu tiên', { min: 0, max: 0.3 }),
   // --- Đặt lịch nộp hồ sơ (M6) – MẪU, chờ trường xác nhận ---

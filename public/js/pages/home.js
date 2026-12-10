@@ -37,10 +37,11 @@
       el('span', { class: 'small muted' }, `${s.audience} · ${s.detail}`))));
   }
 
+  let popularLoaded = false; // đã có câu hỏi nhiều từ máy chủ thì không ghi đè bằng câu nhập tay
   /** Nút câu hỏi nhanh + thẻ lối tắt lấy theo Nội dung trang web (Phòng Tuyển sinh sửa). */
   function renderEditable() {
     const chips = hht.contentLines('home.hero.chips');
-    if (chips.length) $('#hero-chips').replaceChildren(...chips.map((q) => el('button', { class: 'chip', type: 'button', 'data-action': 'ask' }, q)));
+    if (chips.length && !popularLoaded) $('#hero-chips').replaceChildren(...chips.map((q) => el('button', { class: 'chip', type: 'button', 'data-action': 'ask' }, q)));
     const cards = hht.contentLines('home.paths').map((l) => l.split('|').map((x) => x.trim())).filter((x) => x[0]);
     if (cards.length) {
       $('#home-paths').replaceChildren(...cards.map(([title, desc, href]) => el('a', { class: 'path', href: href || '#' }, el('strong', {}, title), desc ? el('span', {}, desc) : null)));
@@ -48,7 +49,22 @@
     }
   }
   renderEditable();
-  document.addEventListener('hht:content', renderEditable);
+  document.addEventListener('hht:content', () => { renderEditable(); loadPopular(); });
+
+  /** Câu hỏi nhanh = câu thí sinh hỏi nhiều nhất (tự cập nhật); lỗi mạng thì giữ câu nhập tay. */
+  async function loadPopular() {
+    try {
+      const { items } = await apiClient.get('/api/handbook/popular-questions');
+      if (!items?.length) return;
+      popularLoaded = true;
+      $('#hero-chips').replaceChildren(...items.map((q) => el('button', {
+        class: `chip${q.source === 'PINNED' ? '' : ' chip--hot'}`, type: 'button', 'data-action': 'ask',
+        title: q.sessions ? `${q.sessions} lượt hỏi gần đây` : null,
+      }, q.question)));
+      $('#hero-chips').setAttribute('aria-label', 'Câu hỏi được hỏi nhiều');
+    } catch { /* giữ câu nhập tay */ }
+  }
+  loadPopular();
 
   /** Tin tuyển sinh mới nhất (3 tin) – ẩn cả khối khi chưa có tin nào. */
   async function loadNews() {
