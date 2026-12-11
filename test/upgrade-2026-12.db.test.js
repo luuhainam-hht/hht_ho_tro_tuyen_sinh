@@ -339,7 +339,7 @@ test('Đăng ký xét tuyển trực tuyến: chỉ họ tên/SĐT/email/địa 
   await request(app).post('/api/registrations').send({ ...base, otpToken: t, wishes: [] }).expect(400);
   await request(app).post('/api/registrations').send({ ...base, otpToken: t, wishes: [1, 2, 3, 4].map(() => ({ majorCode: a.code })) }).expect(400);
   await request(app).post('/api/registrations').send({ ...base, otpToken: t, consent: false }).expect(400);
-  const r1 = (await request(app).post('/api/registrations').send({ ...base, otpToken: t }).expect(201)).body;
+  const r1 = (await request(app).post('/api/registrations').set('X-HHT-Source', 'facebook%7C/nganh-chi-tiet.html').send({ ...base, otpToken: t }).expect(201)).body;
   assert.match(r1.code, /^DK-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
   assert.equal(r1.updated, false);
   await request(app).post('/api/registrations').send({ ...base, otpToken: t }).expect(400); // phiếu OTP chỉ dùng 1 lần
@@ -356,6 +356,8 @@ test('Đăng ký xét tuyển trực tuyến: chỉ họ tên/SĐT/email/địa 
   assert.equal(row.wishes.length, 2);
   assert.equal(row.wishes[0].majorCode, b.code);
   assert.equal(row.phone_verified, true);
+  assert.equal(row.source, 'facebook', 'lưu nguồn thí sinh biết tới trang');
+  assert.equal(row.landing_page, '/nganh-chi-tiet.html');
   assert.deepEqual(Object.keys(row).filter((k) => /cccd|photo|image|file/i.test(k)), [], 'không lưu ảnh/giấy tờ');
   const byMajor = (await request(app).get(`/api/admin/registrations?majorCode=${encodeURIComponent(a.code)}`).set(H.phongts).expect(200)).body;
   assert.ok(byMajor.items.some((x) => x.id === row.id));
@@ -363,6 +365,10 @@ test('Đăng ký xét tuyển trực tuyến: chỉ họ tên/SĐT/email/địa 
   assert.equal(up.status, 'CONTACTED');
   assert.equal(up.staff_note, 'Đã gọi, hẹn thứ Hai');
   await request(app).put(`/api/admin/registrations/${row.id}`).set(H.covui).send({ status: 'XYZ' }).expect(400);
+  const hist = (await request(app).get(`/api/admin/registrations/${row.id}/history`).set(H.covui).expect(200)).body.items;
+  assert.deepEqual(hist.map((h) => [h.from_status, h.to_status]), [[null, 'NEW'], ['NEW', 'NEW'], ['NEW', 'CONTACTED']]);
+  assert.equal(hist[2].actor_name !== null, true);
+  assert.equal(hist[2].note, 'Đã gọi, hẹn thứ Hai');
   const xlsx = await request(app).get('/api/admin/registrations/export?format=xlsx').set(H.phongts).buffer().parse((res, cb) => { const d = []; res.on('data', (c) => d.push(c)); res.on('end', () => cb(null, Buffer.concat(d))); }).expect(200);
   assert.match(xlsx.headers['content-type'], /spreadsheetml/);
   const csv = await request(app).get('/api/admin/registrations/export?format=csv').set(H.phongts).expect(200);
@@ -371,4 +377,42 @@ test('Đăng ký xét tuyển trực tuyến: chỉ họ tên/SĐT/email/địa 
   const audit = (await ctx.db.query(`SELECT action FROM audit_logs WHERE target_type = 'REGISTRATION' ORDER BY id`)).rows.map((x) => x.action);
   assert.deepEqual(audit.slice(0, 2), ['REGISTRATION_CREATED', 'REGISTRATION_UPDATED']);
   assert.ok(audit.includes('REGISTRATION_EXPORT'));
+});
+
+test('Lưu trữ đầy đủ: bản cũ của nội dung (sửa/xóa) vào data_revisions, lượt xem tin không tạo bản; lịch sử câu hỏi chờ cán bộ; nhật ký tin Zalo/SMS', async () => {
+  const { majors } = (await request(app).get('/api/admin/catalog/majors').set(H.phongts).expect(200)).body;
+  const m = majors[0];
+  const before = (await ctx.db.query('SELECT count(*)::int AS n FROM data_revisions WHERE table_name = ? AND row_key = ?', ['majors', m.code])).rows[0].n;
+  await request(app).put(`/api/admin/catalog/majors/${m.code}`).set(H.phongts).send({ facilities: 'Xưởng mới 2027' }).expect(200);
+  const rev = (await request(app).get(`/api/admin/archive/revisions?table=majors&key=${encodeURIComponent(m.code)}`).set(H.lanhdao).expect(200)).body.items;
+  assert.equal(rev.length, before + 1);
+  assert.ok(rev[0].changed.includes('facilities'));
+  assert.equal(rev[0].old_data.code, m.code);
+  await request(app).get('/api/admin/archive/revisions').set(H.covui).expect(403);
+
+  const post = (await request(app).post('/api/admin/news').set(H.phongts).send({ title: 'Tin lưu trữ', body: 'Nội dung', status: 'PUBLISHED' }).expect(201)).body;
+  const pid = post.id || post.post?.id;
+  const slug = post.slug || post.post?.slug;
+  const n0 = (await ctx.db.query("SELECT count(*)::int AS n FROM data_revisions WHERE table_name = 'news_posts' AND row_key = ?", [String(pid)])).rows[0].n;
+  await request(app).get(`/api/news/${slug}`).expect(200);
+  const n1 = (await ctx.db.query("SELECT count(*)::int AS n FROM data_revisions WHERE table_name = 'news_posts' AND row_key = ?", [String(pid)])).rows[0].n;
+  assert.equal(n1, n0, 'tăng lượt xem không tạo bản lưu');
+  await ctx.db.query('DELETE FROM news_posts WHERE id = ?', [pid]);
+  const del = (await ctx.db.query("SELECT op, old_data FROM data_revisions WHERE table_name = 'news_posts' AND row_key = ? ORDER BY id DESC LIMIT 1", [String(pid)])).rows[0];
+  assert.equal(del.op, 'DELETE');
+  assert.equal(del.old_data.title, 'Tin lưu trữ');
+
+  const hid = (await ctx.db.query("INSERT INTO handoff_requests (question, consent, contact_name, contact_phone, contact_email) VALUES ('Hỏi thử', TRUE, 'A', '0911222333', 'a@b.vn') RETURNING id")).rows[0].id;
+  const staffId = (await ctx.db.query("SELECT id FROM staff WHERE username = 'covui'")).rows[0].id;
+  await ctx.db.query("UPDATE handoff_requests SET status = 'ASSIGNED', assigned_to = ? WHERE id = ?", [staffId, hid]);
+  await ctx.db.query("UPDATE handoff_requests SET promote_to_faq = TRUE WHERE id = ?", [hid]);
+  const hh = (await request(app).get(`/api/admin/archive/handoffs/${hid}/history`).set(H.phongts).expect(200)).body.items;
+  assert.deepEqual(hh.map((x) => [x.from_status, x.to_status]), [[null, 'NEW'], ['NEW', 'ASSIGNED']]);
+  assert.ok(hh[1].to_staff_name);
+
+  const { recordMessage } = require('../src/services/messageLog');
+  await recordMessage(ctx.db, { channel: 'ZALO', purpose: 'mã OTP', phone: '0911000111', templateId: '123', status: 'FAILED', error: 'Zalo từ chối gửi (-124)' });
+  const msgs = (await request(app).get('/api/admin/archive/messages?phone=0911000111').set(H.phongts).expect(200)).body;
+  assert.equal(msgs.items[0].status, 'FAILED');
+  assert.ok(msgs.thisMonth.some((x) => x.channel === 'ZALO' && x.status === 'FAILED'));
 });

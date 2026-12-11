@@ -157,6 +157,12 @@
     const srow = (k, v) => v && support.append(el('dt', {}, k), el('dd', {}, v));
     if (m.support_mode === 'CUSTOM') srow('Cách hỗ trợ', m.support_custom || 'Hỏi Trung tâm Tuyển sinh');
     else { srow('Nhà nước hỗ trợ', m.state_support); srow('Doanh nghiệp hỗ trợ', m.enterprise_support); }
+    // Hỗ trợ chỉ áp dụng cho một số hệ (vd. CĐ được giảm, Liên thông không).
+    const supportOnly = (m.support_levels || []).filter((l) => m.levels.includes(l));
+    const hasSupport = Boolean(m.state_support || m.enterprise_support || m.support_mode === 'CUSTOM');
+    const supported = (lv) => hasSupport && (!supportOnly.length || supportOnly.includes(lv));
+    const lvName = (lv) => (LEVELS.find(([k]) => k === lv) || [lv, lv])[1];
+    if (hasSupport && supportOnly.length) srow('Áp dụng cho hệ', `${supportOnly.map(lvName).join(', ')} (các hệ khác không được hỗ trợ)`);
     const q = m.quota_status;
     const quotaNote = q?.status === 'FULL' ? el('div', { class: 'full-box mb-m' }, el('strong', {}, 'Ngành đã đủ chỉ tiêu nhận hồ sơ. '), 'Bạn có thể chọn ngành cùng khoa hoặc gọi hotline để được tư vấn.')
       : q?.status === 'WARN' ? el('div', { class: 'warn-box mb-m' }, el('strong', {}, `Chỉ còn ${q.remaining} suất`), ' nhận hồ sơ ngành này. Hãy đặt lịch nộp hồ sơ sớm.') : null;
@@ -179,7 +185,8 @@
         !m.listed_in_latest_table ? el('p', { class: 'note note--stop small mt-m' }, 'Ngành không có trong bảng ngành mới nhất (có thể đã hết chỉ tiêu đợt trước). Hãy gọi hotline để biết còn tuyển hay không.') : null) },
       { id: 'hoc-phi', label: 'Học phí & hỗ trợ', render: () => el('div', {},
         el('h2', {}, 'Học phí theo hệ'),
-        el('ul', { class: 'fee-levels' }, (m.programs || []).filter((p) => tuitionText(p)).map((p) => el('li', {}, el('span', {}, (LEVELS.find(([k]) => k === p.level) || [p.level, p.level])[1]), el('span', {}, tuitionText(p))))),
+        el('ul', { class: 'fee-levels' }, (m.programs || []).filter((p) => tuitionText(p)).map((p) => el('li', {}, el('span', {}, lvName(p.level)),
+          el('span', {}, tuitionText(p), hasSupport ? el('small', { class: supported(p.level) ? 'fee-tag fee-tag--go' : 'fee-tag' }, supported(p.level) ? 'Được hỗ trợ học phí' : 'Không áp dụng hỗ trợ') : null)))),
         support.childElementCount ? [el('h3', { class: 'mt-m' }, 'Hỗ trợ học phí'), support] : null,
         (m.state_support || m.enterprise_support) && m.support_needs_verify ? el('p', { class: 'note small mt-m' }, 'Mức hỗ trợ học phí của ngành này cần xác nhận với Trung tâm Tuyển sinh.') : null,
         m.fees?.items?.length ? el('div', { class: 'mt-m' }, hht.feeBox(m.fees, { title: 'Kinh phí nhập học' })) : null) },

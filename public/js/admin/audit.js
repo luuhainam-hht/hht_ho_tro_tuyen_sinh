@@ -22,14 +22,14 @@
     CONTACT_CARD_PHOTO: 'Đổi ảnh cán bộ tư vấn', CONTACT_CARD_PHOTO_DELETE: 'Xóa ảnh cán bộ tư vấn', CONTACT_CARD_REORDER: 'Sắp xếp đội ngũ tư vấn',
     ADMISSION_ITEM_CREATE: 'Thêm mục tuyển sinh', ADMISSION_ITEM_UPDATE: 'Sửa mục tuyển sinh', ADMISSION_ITEM_DELETE: 'Xóa mục tuyển sinh',
     APPOINTMENT_CHECKED_IN: 'Check-in lịch hẹn', APPOINTMENT_COMPLETED: 'Tiếp nhận hồ sơ', APPOINTMENT_CANCELLED: 'Hủy lịch hẹn', APPOINTMENT_NO_SHOW: 'Đánh dấu vắng', APPOINTMENT_ERASED: 'Thí sinh tự xóa thông tin cá nhân',
-    APPOINTMENT_EXPORT: 'Xuất danh sách lịch hẹn', REGISTRATION_CREATED: 'Thí sinh đăng ký xét tuyển trực tuyến', REGISTRATION_UPDATED: 'Thí sinh gửi lại đăng ký xét tuyển', REGISTRATION_UPDATE: 'Cập nhật đăng ký xét tuyển', REGISTRATION_EXPORT: 'Xuất danh sách đăng ký xét tuyển', SLOT_UPDATE: 'Sửa khung giờ', HOLIDAY_SET: 'Đặt ngày nghỉ', HOLIDAY_REMOVE: 'Bỏ ngày nghỉ',
+    APPOINTMENT_EXPORT: 'Xuất danh sách lịch hẹn', REGISTRATION_CREATED: 'Thí sinh đăng ký xét tuyển trực tuyến', REGISTRATION_UPDATED: 'Thí sinh gửi lại đăng ký xét tuyển', REGISTRATION_UPDATE: 'Cập nhật đăng ký xét tuyển', REGISTRATION_EXPORT: 'Xuất danh sách đăng ký xét tuyển', IMPORT_CREATE: 'Tạo lô nhập liệu', IMPORT_APPLY: 'Nạp dữ liệu từ lô nhập liệu', IMPORT_DISCARD: 'Xóa lô nhập liệu', MAJOR_RENAME_CODE: 'Đổi mã ngành', SLOT_UPDATE: 'Sửa khung giờ', HOLIDAY_SET: 'Đặt ngày nghỉ', HOLIDAY_REMOVE: 'Bỏ ngày nghỉ',
     DAY_LIMIT_SET: 'Đặt giới hạn hồ sơ ngày', DAY_LIMIT_REMOVE: 'Bỏ giới hạn hồ sơ ngày',
     FAQ_CREATE: 'Thêm hỏi đáp', FAQ_UPDATE: 'Sửa hỏi đáp', FAQ_APPROVED: 'Duyệt hỏi đáp', FAQ_ARCHIVED: 'Lưu trữ hỏi đáp', FAQ_DRAFT: 'Chuyển hỏi đáp về nháp',
     HANDOFF_ASSIGNED: 'Nhận câu hỏi', HANDOFF_ANSWERED: 'Trả lời câu hỏi', HANDOFF_CLOSED: 'Đóng câu hỏi', HANDOFF_PROMOTE_FAQ: 'Đưa câu trả lời vào hỏi đáp',
     KB_UPLOAD: 'Tải tài liệu', KB_PUBLISH: 'Công bố tài liệu', KB_ARCHIVE: 'Lưu trữ tài liệu', KB_REPROCESS: 'Xử lý lại tài liệu', KB_RELEARN: 'Học lại kho tri thức',
   };
   const TARGET = {
-    MAJOR: 'Ngành', ADMISSION_ITEM: 'Mục tuyển sinh', CONTACT_CARD: 'Thẻ cán bộ tư vấn', APPOINTMENT: 'Lịch hẹn', REGISTRATION: 'Đăng ký xét tuyển', LEVEL: 'Hệ tuyển sinh', FEE: 'Kinh phí', RECOMMEND: 'Gợi ý ngành',
+    MAJOR: 'Ngành', ADMISSION_ITEM: 'Mục tuyển sinh', CONTACT_CARD: 'Thẻ cán bộ tư vấn', APPOINTMENT: 'Lịch hẹn', REGISTRATION: 'Đăng ký xét tuyển', IMPORT: 'Nhập liệu AI', LEVEL: 'Hệ tuyển sinh', FEE: 'Kinh phí', RECOMMEND: 'Gợi ý ngành',
     FAQ: 'Hỏi đáp', HANDOFF: 'Câu hỏi chờ cán bộ', KB_DOCUMENT: 'Tài liệu', CONFIG: 'Tham số', STAFF: 'Tài khoản', SYSTEM: 'Hệ thống', AI: 'AI', AI_KEY: 'Khóa AI',
   };
   const FIELD = {

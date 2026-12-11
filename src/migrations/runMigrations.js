@@ -1,4 +1,5 @@
 'use strict';
+const majorProgramRepository = require('../repositories/majorProgramRepository');
 /**
  * Migration idempotent chạy MỖI lần khởi động, dưới advisory lock (nhiều bản chạy khởi động cùng lúc
  * không chạy chồng DDL):
@@ -346,6 +347,189 @@ const MIGRATIONS = [
             'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD',
             'NEWS', 'SITE_CONTENT', 'MEDIA', 'REGISTRATION'));`,
   },
+  {
+    // Lưu trữ đầy đủ: lịch sử mọi lần sửa/xóa nội dung (khôi phục được), nhật ký tin Zalo/SMS đã gửi,
+    // lịch sử xử lý đăng ký xét tuyển và câu hỏi chờ cán bộ, nguồn thí sinh biết tới trang.
+    id: '2026-12-11-luu-tru-day-du',
+    sql: `CREATE TABLE IF NOT EXISTS data_revisions (
+            id          BIGSERIAL PRIMARY KEY,
+            table_name  TEXT NOT NULL,
+            row_key     TEXT NOT NULL,
+            op          TEXT NOT NULL CHECK (op IN ('UPDATE', 'DELETE')),
+            old_data    JSONB NOT NULL,
+            changed     TEXT[] NOT NULL DEFAULT '{}',
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_data_revisions_row ON data_revisions (table_name, row_key, created_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_data_revisions_time ON data_revisions (created_at DESC);
+          -- Trước mỗi lần sửa/xóa: chép bản cũ sang data_revisions. Tham số: cột khóa, các cột bỏ qua (bộ đếm, vector…).
+          -- Sửa mà chỉ đổi cột bỏ qua/updated_at (vd. tăng lượt xem tin) thì không ghi.
+          CREATE OR REPLACE FUNCTION hht_keep_revision() RETURNS trigger LANGUAGE plpgsql AS $fn$
+          DECLARE
+            ign TEXT[] := array_remove(string_to_array(coalesce(TG_ARGV[1], ''), ','), '') || ARRAY['updated_at'];
+            o JSONB := to_jsonb(OLD) - ign;
+            n JSONB;
+            diff TEXT[] := '{}';
+          BEGIN
+            IF TG_OP = 'UPDATE' THEN
+              n := to_jsonb(NEW) - ign;
+              IF o = n THEN RETURN NEW; END IF;
+              SELECT coalesce(array_agg(k ORDER BY k), '{}') INTO diff FROM jsonb_object_keys(o) k WHERE o -> k IS DISTINCT FROM n -> k;
+            END IF;
+            INSERT INTO data_revisions (table_name, row_key, op, old_data, changed)
+            VALUES (TG_TABLE_NAME, to_jsonb(OLD) ->> TG_ARGV[0], TG_OP, o, diff);
+            RETURN NULL;
+          END $fn$;
+          DROP TRIGGER IF EXISTS trg_rev_majors ON majors;
+          CREATE TRIGGER trg_rev_majors AFTER UPDATE OR DELETE ON majors FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('code', '');
+          DROP TRIGGER IF EXISTS trg_rev_major_programs ON major_programs;
+          CREATE TRIGGER trg_rev_major_programs AFTER UPDATE OR DELETE ON major_programs FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('id', '');
+          DROP TRIGGER IF EXISTS trg_rev_admission_levels ON admission_levels;
+          CREATE TRIGGER trg_rev_admission_levels AFTER UPDATE OR DELETE ON admission_levels FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('code', '');
+          DROP TRIGGER IF EXISTS trg_rev_admission_items ON admission_items;
+          CREATE TRIGGER trg_rev_admission_items AFTER UPDATE OR DELETE ON admission_items FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('id', '');
+          DROP TRIGGER IF EXISTS trg_rev_enrollment_fee_items ON enrollment_fee_items;
+          CREATE TRIGGER trg_rev_enrollment_fee_items AFTER UPDATE OR DELETE ON enrollment_fee_items FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('id', '');
+          DROP TRIGGER IF EXISTS trg_rev_faq_entries ON faq_entries;
+          CREATE TRIGGER trg_rev_faq_entries AFTER UPDATE OR DELETE ON faq_entries FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('id', 'embedding,embedding_model,match_text_norm');
+          DROP TRIGGER IF EXISTS trg_rev_news_posts ON news_posts;
+          CREATE TRIGGER trg_rev_news_posts AFTER UPDATE OR DELETE ON news_posts FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('id', 'views');
+          DROP TRIGGER IF EXISTS trg_rev_site_contents ON site_contents;
+          CREATE TRIGGER trg_rev_site_contents AFTER UPDATE OR DELETE ON site_contents FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('key', '');
+          DROP TRIGGER IF EXISTS trg_rev_contact_cards ON contact_cards;
+          CREATE TRIGGER trg_rev_contact_cards AFTER UPDATE OR DELETE ON contact_cards FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('id', '');
+          DROP TRIGGER IF EXISTS trg_rev_recommend_questions ON recommend_questions;
+          CREATE TRIGGER trg_rev_recommend_questions AFTER UPDATE OR DELETE ON recommend_questions FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('id', '');
+          DROP TRIGGER IF EXISTS trg_rev_holidays ON holidays;
+          CREATE TRIGGER trg_rev_holidays AFTER UPDATE OR DELETE ON holidays FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('day', '');
+
+          CREATE TABLE IF NOT EXISTS outbound_messages (
+            id               BIGSERIAL PRIMARY KEY,
+            channel          TEXT NOT NULL CHECK (channel IN ('ZALO', 'SMS')),
+            purpose          TEXT NOT NULL,
+            phone            TEXT,
+            template_id      TEXT,
+            status           TEXT NOT NULL CHECK (status IN ('SENT', 'FAILED')),
+            provider_msg_id  TEXT,
+            error            TEXT,
+            created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_outbound_messages_time ON outbound_messages (created_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_outbound_messages_phone ON outbound_messages (phone, created_at DESC);
+
+          CREATE TABLE IF NOT EXISTS registration_history (
+            id               BIGSERIAL PRIMARY KEY,
+            registration_id  BIGINT NOT NULL REFERENCES online_registrations (id) ON DELETE CASCADE,
+            from_status      TEXT,
+            to_status        TEXT NOT NULL,
+            actor_id         BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            note             TEXT,
+            wishes           JSONB,
+            created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_registration_history_reg ON registration_history (registration_id, created_at);
+          ALTER TABLE online_registrations ADD COLUMN IF NOT EXISTS source TEXT;
+          ALTER TABLE online_registrations ADD COLUMN IF NOT EXISTS landing_page TEXT;
+          ALTER TABLE appointments ADD COLUMN IF NOT EXISTS source TEXT;
+          ALTER TABLE handoff_requests ADD COLUMN IF NOT EXISTS source TEXT;
+
+          CREATE TABLE IF NOT EXISTS handoff_history (
+            id           BIGSERIAL PRIMARY KEY,
+            handoff_id   BIGINT NOT NULL REFERENCES handoff_requests (id) ON DELETE CASCADE,
+            from_status  TEXT,
+            to_status    TEXT NOT NULL,
+            from_staff   BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            to_staff     BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            note         TEXT,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_handoff_history_req ON handoff_history (handoff_id, created_at);
+          -- Mỗi lần đổi trạng thái hoặc đổi người nhận câu hỏi chờ cán bộ: ghi một dòng (kể cả tự san sẻ tải).
+          CREATE OR REPLACE FUNCTION hht_handoff_history() RETURNS trigger LANGUAGE plpgsql AS $fn$
+          BEGIN
+            IF TG_OP = 'INSERT' THEN
+              INSERT INTO handoff_history (handoff_id, to_status, to_staff, note) VALUES (NEW.id, NEW.status, NEW.assigned_to, NEW.assign_note);
+            ELSIF NEW.status IS DISTINCT FROM OLD.status OR NEW.assigned_to IS DISTINCT FROM OLD.assigned_to THEN
+              INSERT INTO handoff_history (handoff_id, from_status, to_status, from_staff, to_staff, note)
+              VALUES (NEW.id, OLD.status, NEW.status, OLD.assigned_to, NEW.assigned_to,
+                      CASE WHEN NEW.assign_note IS DISTINCT FROM OLD.assign_note THEN NEW.assign_note END);
+            END IF;
+            RETURN NULL;
+          END $fn$;
+          DROP TRIGGER IF EXISTS trg_handoff_history ON handoff_requests;
+          CREATE TRIGGER trg_handoff_history AFTER INSERT OR UPDATE ON handoff_requests FOR EACH ROW EXECUTE FUNCTION hht_handoff_history();
+          INSERT INTO handoff_history (handoff_id, to_status, to_staff, note, created_at)
+            SELECT h.id, h.status, h.assigned_to, 'Trạng thái lúc bắt đầu lưu lịch sử', h.updated_at FROM handoff_requests h
+             WHERE NOT EXISTS (SELECT 1 FROM handoff_history x WHERE x.handoff_id = h.id);
+          INSERT INTO registration_history (registration_id, to_status, actor_id, wishes, note, created_at)
+            SELECT r.id, r.status, r.handled_by, r.wishes, 'Trạng thái lúc bắt đầu lưu lịch sử', r.updated_at FROM online_registrations r
+             WHERE NOT EXISTS (SELECT 1 FROM registration_history x WHERE x.registration_id = r.id);`,
+  },
+  {
+    // Sửa lỗi Phòng Tuyển sinh báo (PM_web.xlsx):
+    //  - hỗ trợ học phí áp dụng cho từng hệ (vd. CĐ được giảm, Liên thông không) -> majors.support_levels (rỗng = mọi hệ);
+    //  - đổi được mã ngành: lịch hẹn, mục hồ sơ đi theo mã mới (ON UPDATE CASCADE);
+    //  - thêm hệ Cao đẳng liên thông, Trung học nghề và đối tượng hồ sơ tương ứng.
+    id: '2026-12-11b-sua-loi-phong-tuyen-sinh',
+    sql: `ALTER TABLE majors ADD COLUMN IF NOT EXISTS support_levels TEXT[] NOT NULL DEFAULT '{}';
+          ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_major_code_fkey;
+          ALTER TABLE appointments ADD CONSTRAINT appointments_major_code_fkey FOREIGN KEY (major_code) REFERENCES majors (code) ON DELETE SET NULL ON UPDATE CASCADE;
+          ALTER TABLE admission_items DROP CONSTRAINT IF EXISTS admission_items_major_code_fkey;
+          ALTER TABLE admission_items ADD CONSTRAINT admission_items_major_code_fkey FOREIGN KEY (major_code) REFERENCES majors (code) ON DELETE SET NULL ON UPDATE CASCADE;
+          ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_audience_check;
+          ALTER TABLE appointments ADD CONSTRAINT appointments_audience_check CHECK (audience IN ('CHINH_QUY', 'HE_9_PLUS', 'BO_DOI', 'LIEN_THONG', 'TRUNG_HOC_NGHE'));
+          INSERT INTO admission_levels (code, abbr, short_name, name, description, education_levels, order_no, university_path)
+            SELECT 'CAO_DANG_LIEN_THONG', 'CĐLT', 'Liên thông', 'Cao đẳng liên thông',
+                   'Dành cho người đã có bằng Trung cấp (hoặc Cao đẳng ngành khác) học lên Cao đẳng, thời gian khoảng 1–1,5 năm.',
+                   ARRAY['HIGHER'], 5, TRUE
+             WHERE NOT EXISTS (SELECT 1 FROM admission_levels WHERE upper(abbr) IN ('CĐLT', 'CDLT', 'LT') OR lower(short_name) LIKE '%liên thông%' OR lower(name) = 'cao đẳng liên thông');
+          INSERT INTO admission_levels (code, abbr, short_name, name, description, education_levels, order_no)
+            SELECT 'TRUNG_HOC_NGHE', 'THN', 'Trung học nghề', 'Trung học nghề',
+                   'Dành cho học sinh tốt nghiệp THCS: học văn hóa trung học phổ thông kết hợp học nghề.',
+                   ARRAY['THCS'], 6
+             WHERE NOT EXISTS (SELECT 1 FROM admission_levels WHERE upper(abbr) = 'THN' OR lower(short_name) LIKE '%trung học nghề%');
+          UPDATE admission_levels SET name = 'Cao đẳng' WHERE code = 'CAO_DANG' AND name = 'Cao đẳng / CĐ liên thông'
+             AND EXISTS (SELECT 1 FROM admission_levels WHERE code <> 'CAO_DANG' AND lower(short_name) LIKE '%liên thông%');
+          -- Phòng Tuyển sinh: ngành Cơ điện tử chuyển từ khoa Công nghệ Cơ khí sang khoa Kỹ thuật Điện – Điện tử.
+          UPDATE majors SET faculty = 'Kỹ thuật Điện – Điện tử' WHERE code = '6520263' AND faculty = 'Công nghệ Cơ khí'
+             AND EXISTS (SELECT 1 FROM majors WHERE faculty = 'Kỹ thuật Điện – Điện tử');
+          -- Dữ liệu mẫu chỉ nạp MỘT lần: ngành/hỏi đáp Phòng Tuyển sinh đã xóa hoặc đổi mã không tự hiện lại khi khởi động.
+          INSERT INTO schema_migrations (id) SELECT 'seed-initial-done' WHERE EXISTS (SELECT 1 FROM majors) ON CONFLICT DO NOTHING;`,
+  },
+  {
+    // Nhập liệu AI: mỗi lần tải file/dán bảng/gõ yêu cầu là một lô; giữ bảng gốc, cách ghép cột, lựa chọn và kết quả nạp từng dòng.
+    id: '2026-12-11c-nhap-lieu-ai',
+    sql: `CREATE TABLE IF NOT EXISTS import_batches (
+            id             BIGSERIAL PRIMARY KEY,
+            title          TEXT NOT NULL,
+            source         TEXT NOT NULL CHECK (source IN ('FILE', 'PASTE', 'COMMAND')),
+            status         TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PARTIAL', 'APPLIED', 'DISCARDED')),
+            sheets         JSONB NOT NULL,
+            tables         JSONB NOT NULL,
+            row_state      JSONB NOT NULL DEFAULT '{}'::jsonb,
+            warnings       JSONB NOT NULL DEFAULT '[]'::jsonb,
+            applied_count  INT NOT NULL DEFAULT 0,
+            created_by     BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+            applied_at     TIMESTAMPTZ
+          );
+          CREATE INDEX IF NOT EXISTS idx_import_batches_time ON import_batches (created_at DESC);
+          ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_target_type_check;
+          ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR',
+            'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD',
+            'NEWS', 'SITE_CONTENT', 'MEDIA', 'REGISTRATION', 'IMPORT'));`,
+  },
+  {
+    // Sơ đồ lộ trình kiểu "Lợi ích học hệ 9+": mỗi hệ có các mốc theo năm học (tuổi 15 -> 17 nhận bằng TC -> 18 THPT -> 19 CĐ -> 20 ĐH).
+    id: '2026-12-11d-roadmap-steps',
+    sql: `ALTER TABLE admission_levels ADD COLUMN IF NOT EXISTS roadmap_steps JSONB NOT NULL DEFAULT '[]'::jsonb;
+          UPDATE admission_levels SET roadmap_steps = '[{"years":2,"text":"Nhận bằng Trung cấp"},{"years":3,"text":"Thi & nhận bằng tốt nghiệp THPT"},{"years":4,"text":"Nhận bằng Cao đẳng chính quy"},{"years":5,"text":"Nhận bằng Đại học (liên thông)"}]'::jsonb
+           WHERE code = 'HE_9_PLUS' AND roadmap_steps = '[]'::jsonb;
+          UPDATE admission_levels SET roadmap_steps = '[{"years":2,"text":"Nhận bằng Trung cấp"}]'::jsonb WHERE code = 'TRUNG_CAP' AND roadmap_steps = '[]'::jsonb;
+          UPDATE admission_levels SET roadmap_steps = '[{"years":3,"text":"Nhận bằng Cao đẳng chính quy"}]'::jsonb WHERE code = 'CAO_DANG' AND roadmap_steps = '[]'::jsonb;
+          UPDATE admission_levels SET roadmap_steps = '[{"years":1,"text":"Nhận bằng Cao đẳng"}]'::jsonb WHERE code = 'CAO_DANG_LIEN_THONG' AND roadmap_steps = '[]'::jsonb;`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {
@@ -420,7 +604,17 @@ async function runMigrations(db, { logger = console, seed = true, refreshSeed = 
       await c.query('INSERT INTO schema_migrations (id) VALUES (?) ON CONFLICT DO NOTHING', [m.id]);
       logger.info(`[migrate] áp dụng ${m.id}`);
     }
-    if (seed) await seedAll(c, { refresh: refreshSeed });
+    // Dữ liệu mẫu (db/seed) chỉ nạp vào CSDL mới (hoặc khi chạy --refresh-seed). Trước đây mỗi lần khởi động đều chèn lại,
+    // nên ngành đã xóa/đổi mã tự hiện lại và báo "trùng mã ngành".
+    if (seed) {
+      const { rows: seeded } = await c.query("SELECT 1 FROM schema_migrations WHERE id = 'seed-initial-done'");
+      if (!seeded.length || refreshSeed) {
+        await seedAll(c, { refresh: refreshSeed });
+        await c.query("INSERT INTO schema_migrations (id) VALUES ('seed-initial-done') ON CONFLICT DO NOTHING");
+      } else {
+        await majorProgramRepository.backfillMissing(c);
+      }
+    }
     await importContactCards(c, logger);
     await ensureInitialAdmin(c, logger);
   });

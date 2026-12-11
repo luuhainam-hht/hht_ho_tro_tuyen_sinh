@@ -5,9 +5,9 @@ const UPDATABLE = new Set(['status', 'assigned_to', 'answer', 'answered_at', 'pr
 
 async function insert(c, h) {
   const { rows } = await c.query(
-    `INSERT INTO handoff_requests (session_id, question, contact_name, contact_phone, contact_email, consent)
-     VALUES (?, ?, ?, ?, ?, ?) RETURNING *`,
-    [h.sessionId ?? null, h.question, h.contactName ?? null, h.contactPhone ?? null, h.contactEmail ?? null, h.consent],
+    `INSERT INTO handoff_requests (session_id, question, contact_name, contact_phone, contact_email, consent, source)
+     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+    [h.sessionId ?? null, h.question, h.contactName ?? null, h.contactPhone ?? null, h.contactEmail ?? null, h.consent, h.source ?? null],
   );
   return rows[0];
 }

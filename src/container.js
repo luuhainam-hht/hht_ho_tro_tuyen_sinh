@@ -44,6 +44,7 @@ const { createMaintenanceService } = require('./services/maintenanceService');
 const { createMessengerService } = require('./services/messengerService');
 const { createAppointmentService } = require('./services/submission/appointmentService');
 const { createRegistrationService } = require('./services/registrationService');
+const { createImportService } = require('./services/importService');
 const { createVisitorHasher } = require('./services/visitor');
 const { createJobRunner } = require('./services/jobRunner');
 const { createScheduler } = require('./services/scheduler');
@@ -131,6 +132,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   const maintenanceService = createMaintenanceService({ db, configService, classifier });
   const appointmentService = createAppointmentService({ db, configService, broadcast, quotaService, otpService });
   const registrationService = createRegistrationService({ db, configService, otpService, broadcast });
+  const importService = createImportService({ db, configService, llm, feeService, faqService, logger, broadcast });
   const messengerService = createMessengerService({ db, configService, answerService, env, logger, ...(fetchImpl ? { fetchImpl } : {}) });
   const staffService = createStaffService({ db, configService });
   const visitorHash = createVisitorHasher(env.VISITOR_HASH_SECRET);
@@ -210,7 +212,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   return {
     env, db, logger, isOriginAllowed, wsHub, broadcast, pgBus, configService, llm, aiMeter, aiKeyService, authService, staffService, classifier, faqMatcher, retriever, liveKnowledge,
     answerService, ingestService, kbService, faqService, handoffService, handbookService, contactCardService, recommendService, analyticsService,
-    maintenanceService, appointmentService, registrationService, messengerService, levelService, mediaService, newsService, siteContentService, consultService, surveyService, popularQuestionService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, healthMonitor, changeNotifier, auditSeal, verifyAuditChain, telegramBot, telegramCommands, zalo, appointmentReminder, onBusEvent, refreshMajors,
+    maintenanceService, appointmentService, registrationService, importService, messengerService, levelService, mediaService, newsService, siteContentService, consultService, surveyService, popularQuestionService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, healthMonitor, changeNotifier, auditSeal, verifyAuditChain, telegramBot, telegramCommands, zalo, appointmentReminder, onBusEvent, refreshMajors,
     pgBusState: () => ({ connected: pgBus.isConnected() }),
   };
 }

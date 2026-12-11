@@ -40,7 +40,7 @@ function createAppointmentReminder({ db, configService, zalo, sendSms, logger = 
         logger.warn?.(`[nhắc lịch] ${a.code}: Zalo lỗi (${err.message}), gửi SMS`);
       }
     }
-    await sendSms(a.contact_phone, noAccent(fill(cfg('SMS_REMIND_TEMPLATE', ''), vars)));
+    await sendSms(a.contact_phone, noAccent(fill(cfg('SMS_REMIND_TEMPLATE', ''), vars)), { purpose: 'tin nhắc lịch' });
     return 'SMS';
   }
 

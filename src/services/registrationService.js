@@ -9,11 +9,16 @@
 const crypto = require('node:crypto');
 const { HttpError } = require('../utils/httpError');
 const auditRepository = require('../repositories/auditRepository');
+const requestContext = require('../utils/requestContext');
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const STATUSES = Object.freeze({ NEW: 'Mới gửi', CONTACTED: 'Đã liên hệ', CONFIRMED: 'Đã xác nhận', CANCELLED: 'Đã hủy' });
 const MAX_WISHES = 3;
 const REOPEN_DAYS = 30;
+const addHistory = (c, h) => c.query(
+  'INSERT INTO registration_history (registration_id, from_status, to_status, actor_id, note, wishes) VALUES (?, ?, ?, ?, ?, ?::jsonb)',
+  [h.id, h.from ?? null, h.to, h.actorId ?? null, h.note ?? null, h.wishes ? JSON.stringify(h.wishes) : null],
+);
 
 function genCode() {
   let s = '';
@@ -48,6 +53,7 @@ function createRegistrationService({ db, configService, otpService = null, broad
     const needOtp = Boolean(otpService?.required());
     if (needOtp && !otpToken) throw new HttpError(400, 'Vui lòng xác thực số điện thoại bằng mã OTP', 'OTP_REQUIRED');
     const items = await normalizeWishes(wishes);
+    const ctx = requestContext.current(); // đọc trước giao dịch: lấy kết nối từ pool có thể mất ngữ cảnh yêu cầu
 
     const out = await db.withTransaction(async (c) => {
       let verified = false;
@@ -58,11 +64,12 @@ function createRegistrationService({ db, configService, otpService = null, broad
       // Khóa theo SĐT: hai lần bấm gửi cùng lúc không tạo hai bản.
       await c.query('SELECT pg_advisory_xact_lock(hashtext(?))', [`reg:${phone}`]);
       const { rows: open } = await c.query(
-        `SELECT id, code FROM online_registrations
+        `SELECT id, code, status FROM online_registrations
           WHERE phone = ? AND status IN ('NEW', 'CONTACTED') AND created_at > now() - (? || ' days')::interval
           ORDER BY id DESC LIMIT 1 FOR UPDATE`, [phone, String(REOPEN_DAYS)],
       );
       if (open[0]) {
+        await addHistory(c, { id: open[0].id, from: open[0].status, to: 'NEW', note: 'Thí sinh gửi lại đăng ký (cập nhật thông tin/nguyện vọng)', wishes: items });
         await c.query(
           `UPDATE online_registrations SET full_name = ?, email = ?, address = ?, wishes = ?::jsonb, phone_verified = phone_verified OR ?,
                   status = 'NEW', updated_at = now() WHERE id = ?`,
@@ -75,15 +82,17 @@ function createRegistrationService({ db, configService, otpService = null, broad
         await c.query('SAVEPOINT reg_code');
         try {
           const { rows } = await c.query(
-            `INSERT INTO online_registrations (code, full_name, phone, phone_verified, email, address, wishes, consent, visitor_hash, admission_year)
-             VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, TRUE, ?, ?) RETURNING id, code`,
-            [genCode(), fullName, phone, verified, email, address, JSON.stringify(items), visitorHash, configService.getOr('CURRENT_ADMISSION_YEAR', null)],
+            `INSERT INTO online_registrations (code, full_name, phone, phone_verified, email, address, wishes, consent, visitor_hash, admission_year, source, landing_page)
+             VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, TRUE, ?, ?, ?, ?) RETURNING id, code`,
+            [genCode(), fullName, phone, verified, email, address, JSON.stringify(items), visitorHash, configService.getOr('CURRENT_ADMISSION_YEAR', null), ctx.source, ctx.landingPage],
           );
+          await c.query('RELEASE SAVEPOINT reg_code');
+          await addHistory(c, { id: rows[0].id, to: 'NEW', note: 'Thí sinh gửi đăng ký', wishes: items });
           await auditRepository.insert(c, { actorId: null, action: 'REGISTRATION_CREATED', targetType: 'REGISTRATION', targetId: rows[0].code, ip, payload: { wishes: items.length } });
           return { code: rows[0].code, updated: false, id: rows[0].id };
         } catch (err) {
-          await c.query('ROLLBACK TO SAVEPOINT reg_code');
-          if (err.code !== '23505') throw err;
+          if (err.code !== '23505') throw err; // lỗi khác: cả giao dịch hủy
+          await c.query('ROLLBACK TO SAVEPOINT reg_code'); // trùng mã (rất hiếm): sinh mã khác
         }
       }
       throw new HttpError(503, 'Không tạo được mã đăng ký, vui lòng thử lại');
@@ -139,6 +148,9 @@ function createRegistrationService({ db, configService, otpService = null, broad
         `UPDATE online_registrations SET status = ?, staff_note = ?, handled_by = ?, handled_at = now(), updated_at = now() WHERE id = ? RETURNING *`,
         [next.status, next.note, actor.id, id],
       );
+      if (next.status !== cur.status || (note !== undefined && note !== cur.staff_note)) {
+        await addHistory(c, { id: cur.id, from: cur.status, to: next.status, actorId: actor.id, note: note !== undefined && note !== cur.staff_note ? next.note : null });
+      }
       await auditRepository.insert(c, {
         actorId: actor.id, action: 'REGISTRATION_UPDATE', targetType: 'REGISTRATION', targetId: cur.code, ip,
         payload: { from: cur.status, to: next.status, noteChanged: note !== undefined && note !== cur.staff_note },
@@ -149,7 +161,16 @@ function createRegistrationService({ db, configService, otpService = null, broad
     return row;
   }
 
-  return { submit, adminList, exportData, update, normalizeWishes, STATUSES };
+  /** Dòng thời gian xử lý một đăng ký (gửi, gửi lại, đổi trạng thái, ghi chú). */
+  async function history(id) {
+    const { rows } = await db.query(
+      `SELECT h.from_status, h.to_status, h.note, h.wishes, h.created_at, s.full_name AS actor_name
+         FROM registration_history h LEFT JOIN staff s ON s.id = h.actor_id WHERE h.registration_id = ? ORDER BY h.created_at, h.id`, [id],
+    );
+    return rows;
+  }
+
+  return { submit, adminList, exportData, update, history, normalizeWishes, STATUSES };
 }
 
 module.exports = { createRegistrationService, STATUSES, genCode };

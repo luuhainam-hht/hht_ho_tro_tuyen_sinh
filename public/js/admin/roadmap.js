@@ -1,5 +1,5 @@
 /**
- * Tab "Lộ trình học tập" (LEVEL_MANAGE – Phòng Tuyển sinh, Quản trị): cấu hình sơ đồ cây trên trang Lộ trình học tập
+ * Tab "Lộ trình học tập" (LEVEL_MANAGE – Phòng Tuyển sinh, Quản trị): cấu hình sơ đồ cây lộ trình (kèm mốc nhận bằng theo tuổi) trên trang Lộ trình học tập
  * và tab "Lộ trình" của từng ngành, có XEM TRƯỚC ngay bên dưới.
  *  - Từng hệ: trình độ đầu vào (lớp 9 / lớp 12 / đã có bằng), học tiếp lên hệ nào, có liên thông Đại học sau hệ này,
  *    thời gian hiển thị, ghi chú trên nút.
@@ -12,6 +12,15 @@
   let levels = [];
   let content = {};
 
+  const stepsText = (l) => (l.roadmapSteps || []).map((x) => `${String(x.years).replace('.', ',')} | ${x.text}`).join('\n');
+  /** "2 | Nhận bằng Trung cấp" (mỗi dòng một mốc; số năm tính từ lúc vào học, 1,5 = một năm rưỡi). */
+  function parseSteps(text, name) {
+    return String(text || '').split('\n').map((x) => x.trim()).filter(Boolean).map((line, i) => {
+      const m = /^(\d+(?:[.,]\d+)?)\s*(?:năm)?\s*[|:–-]\s*(.+)$/i.exec(line);
+      if (!m) throw new Error(`Hệ ${name}, mốc ${i + 1}: ghi dạng "2 | Nhận bằng Trung cấp"`);
+      return { years: Number(m[1].replace(',', '.')), text: m[2].trim() };
+    });
+  }
   function levelRow(l) {
     return el('tr', { 'data-code': l.code, class: l.isActive ? '' : 'muted' },
       el('td', {}, el('strong', {}, l.shortName), el('div', { class: 'tiny muted' }, `${l.abbr} · ${l.code}`), l.isActive ? null : el('span', { class: 'badge' }, 'Đang ẩn')),
@@ -19,6 +28,7 @@
       el('td', {}, levels.filter((x) => x.code !== l.code).map((x) => el('label', { class: 'check small' }, el('input', { type: 'checkbox', 'data-f': 'nextLevels', value: x.code, checked: (l.nextLevels || []).includes(x.code) }), x.shortName))),
       el('td', {}, el('label', { class: 'check small' }, el('input', { type: 'checkbox', 'data-f': 'universityPath', checked: l.universityPath === true }), 'Có')),
       el('td', {}, el('input', { 'data-f': 'roadmapDuration', value: l.roadmapDuration || '', maxlength: '60', placeholder: 'vd: 2 năm', 'aria-label': `Thời gian ${l.shortName}` })),
+      el('td', {}, el('textarea', { 'data-f': 'roadmapSteps', rows: '4', placeholder: '2 | Nhận bằng Trung cấp\n3 | Nhận bằng tốt nghiệp THPT', 'aria-label': `Các mốc ${l.shortName}` }, stepsText(l))),
       el('td', {}, el('textarea', { 'data-f': 'roadmapNote', rows: '2', maxlength: '300', placeholder: l.description ? l.description.slice(0, 80) : 'Ghi chú ngắn hiện trên nút', 'aria-label': `Ghi chú ${l.shortName}` }, l.roadmapNote || '')));
   }
 
@@ -52,12 +62,12 @@
       const groups = new Map();
       for (const m of rm.majors) { if (!groups.has(m.faculty)) groups.set(m.faculty, []); groups.get(m.faculty).push(m); }
       root.replaceChildren(
-        el('p', { class: 'small' }, 'Sơ đồ vẽ từ dưới lên: trình độ của thí sinh → các hệ được học (theo cột "Đầu vào") → hệ học tiếp → Liên thông Đại học → Đi làm. Sửa bảng dưới rồi bấm "Lưu sơ đồ", phần Xem trước cập nhật ngay. Nội dung học từng hệ, nghề nghiệp, thu nhập của mỗi ngành sửa ở ',
+        el('p', { class: 'small' }, 'Sơ đồ cây vẽ từ dưới lên: trình độ của thí sinh → các hệ được học (theo cột "Đầu vào", mỗi hệ ghi các mốc nhận bằng theo tuổi) → hệ học tiếp → Liên thông Đại học → Đi làm. Sửa bảng dưới rồi bấm "Lưu sơ đồ", phần Xem trước cập nhật ngay. Nội dung học từng hệ, nghề nghiệp, thu nhập của mỗi ngành sửa ở ',
           el('a', { href: '#', 'data-action': 'tab', 'data-tab': 'majors' }, 'Ngành học › Sửa'), '.'),
         el('form', { class: 'panel', 'data-action': 'roadmap-save' },
           el('h3', {}, 'Các hệ trên sơ đồ'),
-          admin.table(['Hệ', 'Đầu vào (ai học được)', 'Học tiếp lên', 'Liên thông ĐH sau hệ này', 'Thời gian hiển thị', 'Ghi chú trên nút'], levels.map(levelRow)),
-          el('p', { class: 'hint' }, 'Thời gian hiển thị: dùng khi chưa chọn ngành (khi xem một ngành, sơ đồ lấy thời gian của ngành đó). Ghi chú trống = dùng giới thiệu hệ.'),
+          admin.table(['Hệ', 'Đầu vào (ai học được)', 'Học tiếp lên', 'Liên thông ĐH sau hệ này', 'Thời gian hiển thị', 'Các mốc (số năm | việc đạt được)', 'Ghi chú trên nút'], levels.map(levelRow)),
+          el('p', { class: 'hint' }, 'Các mốc: mỗi dòng một mốc, số năm tính từ lúc vào học – sơ đồ tự đổi ra tuổi (lớp 9 = 15 tuổi, lớp 12 = 18 tuổi). Vd hệ 9+: "2 | Nhận bằng Trung cấp", "3 | Thi & nhận bằng tốt nghiệp THPT", "4 | Nhận bằng Cao đẳng chính quy", "5 | Nhận bằng Đại học". Để trống = lấy theo thời gian học. Thời gian hiển thị dùng khi chưa chọn ngành.'),
           admin.can('SITE_CONTENT') ? [el('h3', { class: 'mt-m' }, 'Nút trên cùng'),
             el('div', { class: 'form-grid' },
               el('div', {}, txt('roadmap.university.title', 'Tên nút liên thông'), txt('roadmap.university.text', 'Mô tả', true)),
@@ -91,10 +101,12 @@
             universityPath: $('[data-f="universityPath"]', tr).checked,
             roadmapDuration: $('[data-f="roadmapDuration"]', tr).value.trim(),
             roadmapNote: $('[data-f="roadmapNote"]', tr).value.trim(),
+            roadmapSteps: parseSteps($('[data-f="roadmapSteps"]', tr).value, cur.shortName),
           };
           const same = JSON.stringify([...cur.educationLevels].sort()) === JSON.stringify([...body.educationLevels].sort())
             && JSON.stringify([...(cur.nextLevels || [])].sort()) === JSON.stringify([...body.nextLevels].sort())
-            && cur.universityPath === body.universityPath && (cur.roadmapDuration || '') === body.roadmapDuration && (cur.roadmapNote || '') === body.roadmapNote;
+            && cur.universityPath === body.universityPath && (cur.roadmapDuration || '') === body.roadmapDuration && (cur.roadmapNote || '') === body.roadmapNote
+            && JSON.stringify(cur.roadmapSteps || []) === JSON.stringify([...body.roadmapSteps].sort((a, b) => a.years - b.years));
           if (same) continue;
           if (!body.educationLevels.length) throw new Error(`Hệ ${cur.shortName}: chọn ít nhất một trình độ đầu vào`);
           await apiClient.put(`/api/admin/catalog/levels/${encodeURIComponent(code)}`, body);

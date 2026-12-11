@@ -1,17 +1,17 @@
 'use strict';
 const { updateWhitelisted } = require('../utils/sqlUpdate');
 
-const UPDATABLE = new Set(['name', 'faculty', 'levels', 'description', 'quota', 'quota_9plus_cs1', 'quota_9plus_cs2',
+const UPDATABLE = new Set(['name', 'occupation_code', 'faculty', 'levels', 'description', 'quota', 'quota_9plus_cs1', 'quota_9plus_cs2',
   'tuition_per_month_min', 'tuition_per_month_max', 'state_support', 'enterprise_support', 'support_needs_verify', 'duration',
   'quota_limit', 'quota_warn_at', 'support_mode', 'support_custom', 'recommend_priority',
   'admission_methods', 'career_paths', 'skills', 'work_styles', 'riasec_profile', 'subject_weights', 'profile_is_sample', 'internal_note', 'is_active',
-  'highlights', 'curriculum', 'facilities', 'salary_min', 'salary_max', 'job_placement', 'placement_note', 'training_forms', 'cover_media_id', 'gallery']);
+  'support_levels', 'highlights', 'curriculum', 'facilities', 'salary_min', 'salary_max', 'job_placement', 'placement_note', 'training_forms', 'cover_media_id', 'gallery']);
 
 // Cột trả cho trang công khai (không có internal_note).
 const PUBLIC_COLUMNS = `code, occupation_code, name, faculty, levels, levels_latest, listed_in_latest_table, description, quota,
   quota_9plus_cs1, quota_9plus_cs2, tuition_per_month_min, tuition_per_month_max, state_support, enterprise_support,
   support_needs_verify, duration, admission_methods, career_paths, skills, work_styles, source_codes, profile_is_sample,
-  quota_limit, support_mode, support_custom, highlights, curriculum, facilities, salary_min, salary_max, job_placement, placement_note,
+  quota_limit, support_mode, support_custom, support_levels, highlights, curriculum, facilities, salary_min, salary_max, job_placement, placement_note,
   training_forms, cover_media_id, gallery`;
 
 async function listActive(c, { year, level = null, faculty = null } = {}) {

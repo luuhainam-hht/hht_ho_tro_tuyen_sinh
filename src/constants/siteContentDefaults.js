@@ -58,7 +58,7 @@ const SITE_CONTENT_DEFAULTS = [
   ...head('tin-tuc', 'Tin tức tuyển sinh', 'Thông báo, sự kiện, học bổng và hướng nghiệp mới nhất từ Trung tâm Tuyển sinh.'),
 
   // ---- Lộ trình học tập ----
-  ...head('lo-trinh', 'Lộ trình học tập', 'Chọn trình độ hiện tại và ngành em quan tâm – sơ đồ cây vẽ từ dưới lên: từ điểm xuất phát, qua các hệ đào tạo, liên thông, tới cơ hội việc làm.'),
+  ...head('lo-trinh', 'Lộ trình học tập', 'Chọn trình độ hiện tại và ngành em quan tâm – sơ đồ cây vẽ từ dưới lên: từ điểm xuất phát, qua các hệ đào tạo (kèm tuổi nhận từng bằng), liên thông, tới cơ hội việc làm.'),
   T('roadmap.university.title', 'lo-trinh', 'Nút trên cùng trước việc làm: tên', 'Liên thông Đại học'),
   T('roadmap.university.text', 'lo-trinh', 'Nút liên thông Đại học: mô tả', 'Tốt nghiệp Cao đẳng có thể học liên thông lên Đại học tại các trường liên kết (khoảng 1,5–2 năm).', 'textarea'),
   T('roadmap.career.title', 'lo-trinh', 'Nút trên cùng: tên', 'Đi làm / Khởi nghiệp'),

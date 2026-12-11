@@ -1,4 +1,5 @@
 'use strict';
+const { recordMessage } = require('./messageLog');
 /**
  * Xác thực số điện thoại bằng mã OTP khi đặt lịch nộp hồ sơ.
  *   send(phone)          -> tạo mã 6 số (chỉ lưu băm), gửi SMS qua cổng cấu hình; chế độ DEMO trả mã để hiện trên màn hình.
@@ -22,7 +23,16 @@ function createOtpService({ db, configService, logger = console, fetchImpl = (..
   const mode = () => cfg('OTP_MODE', 'DEMO');
 
   /** Gửi tin qua cổng SMS: thay {phone} {message} {apiKey} {secretKey} trong URL / nội dung. */
-  async function sendSms(phone, message) {
+  async function sendSms(phone, message, { purpose = 'mã OTP' } = {}) {
+    try {
+      await sendSmsRaw(phone, message);
+      await recordMessage(db, { channel: 'SMS', purpose, phone, status: 'SENT' }, logger);
+    } catch (err) {
+      await recordMessage(db, { channel: 'SMS', purpose, phone, status: 'FAILED', error: err.message }, logger);
+      throw err;
+    }
+  }
+  async function sendSmsRaw(phone, message) {
     const url = cfg('SMS_GATEWAY_URL', '');
     if (!url) throw new HttpError(503, 'Chưa cấu hình cổng SMS. Vui lòng gọi hotline để được hỗ trợ đặt lịch.');
     const vars = {

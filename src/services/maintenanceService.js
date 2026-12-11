@@ -29,11 +29,19 @@ function createMaintenanceService({ db, configService, classifier }) {
         WHERE status IN ('COMPLETED','CANCELLED','NO_SHOW') AND updated_at < now() - make_interval(days => ?) AND (contact_phone IS NOT NULL OR contact_email IS NOT NULL)`,
       [days],
     );
+    // Đăng ký xét tuyển đã xử lý xong (xác nhận/hủy): xóa thông tin liên hệ, giữ nguyện vọng để thống kê.
+    const regs = await db.query(
+      `UPDATE online_registrations SET full_name = '[đã xóa]', phone = '[đã xóa]', email = NULL, address = NULL
+        WHERE status IN ('CONFIRMED','CANCELLED') AND updated_at < now() - make_interval(days => ?) AND phone <> '[đã xóa]'`,
+      [days],
+    );
+    // Nhật ký tin Zalo/SMS: giữ số lượng/chi phí, bỏ số điện thoại.
+    const msgs = await db.query('UPDATE outbound_messages SET phone = NULL WHERE phone IS NOT NULL AND created_at < now() - make_interval(days => ?)', [days]);
     const cache = await answerCacheRepository.purgeExpired(db);
     const jobs = await db.query("DELETE FROM jobs WHERE status = 'DONE' AND updated_at < now() - interval '30 days'");
     // Nhật ký gọi AI chỉ để thống kê: giữ 180 ngày.
     const aiCalls = await db.query("DELETE FROM ai_calls WHERE created_at < now() - interval '180 days'");
-    return { anonymized, handoffs: handoffs.rowCount, appointments: appts.rowCount, cache, jobs: jobs.rowCount, aiCalls: aiCalls.rowCount };
+    return { anonymized, handoffs: handoffs.rowCount, appointments: appts.rowCount, registrations: regs.rowCount, messages: msgs.rowCount, cache, jobs: jobs.rowCount, aiCalls: aiCalls.rowCount };
   }
 
   return { classifyMessages, purgeOldData };

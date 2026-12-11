@@ -32,6 +32,8 @@ const AUDIENCES = Object.freeze({
   CHINH_QUY: 'Cao đẳng, Trung cấp chính quy',
   HE_9_PLUS: 'Hệ 9+ (tốt nghiệp THCS)',
   BO_DOI: 'Bộ đội, Công an xuất ngũ',
+  LIEN_THONG: 'Cao đẳng liên thông (đã có bằng Trung cấp/Cao đẳng)',
+  TRUNG_HOC_NGHE: 'Trung học nghề (tốt nghiệp THCS)',
 });
 
 const TOPICS = Object.freeze({

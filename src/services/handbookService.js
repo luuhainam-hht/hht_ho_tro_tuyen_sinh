@@ -139,7 +139,7 @@ function createHandbookService({ db, configService, feeService = null, quotaServ
   async function roadmap({ majorCode = null } = {}) {
     const levels = activeLevels().map((l) => ({
       code: l.code, abbr: l.abbr, shortName: l.shortName, name: l.name, description: l.description || '', educationLevels: l.educationLevels || [], nextLevels: l.nextLevels || [],
-      roadmapNote: l.roadmapNote || '', roadmapDuration: l.roadmapDuration || '', universityPath: l.universityPath === true,
+      roadmapNote: l.roadmapNote || '', roadmapDuration: l.roadmapDuration || '', universityPath: l.universityPath === true, roadmapSteps: l.roadmapSteps || [],
     }));
     const { rows: dur } = await db.query('SELECT level, mode() WITHIN GROUP (ORDER BY duration) AS d FROM major_programs WHERE duration IS NOT NULL GROUP BY level');
     const typical = Object.fromEntries(dur.map((r) => [r.level, r.d]));

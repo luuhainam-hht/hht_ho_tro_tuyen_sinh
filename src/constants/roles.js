@@ -35,6 +35,7 @@ const PERMISSION_GROUPS = Object.freeze({
   HANDOFF: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'ADVISOR'],
   ANALYTICS: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'ADVISOR'],
   APPOINTMENT_MANAGE: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'ADVISOR'],
+  IMPORT_DATA: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                                    // Nhập liệu AI: tải Excel/dán bảng/gõ yêu cầu -> duyệt -> nạp
   REGISTRATION_MANAGE: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'ADVISOR'],                // đăng ký xét tuyển trực tuyến: xem, gọi xác nhận, xuất Excel
   APPOINTMENT_CONFIG: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                       // giới hạn hồ sơ/ngày, báo vàng, khung giờ, OTP
   LEVEL_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                             // thêm/sửa/xóa hệ tuyển sinh

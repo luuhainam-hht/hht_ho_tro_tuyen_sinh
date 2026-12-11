@@ -10,6 +10,7 @@ const { STATUSES } = require('../services/registrationService');
 const { vnDateTime } = require('./adminAppointmentRoutes');
 
 const STATUS_KEYS = Object.keys(STATUSES);
+const SOURCE_LABEL = { direct: 'Vào thẳng', facebook: 'Facebook', google: 'Google', zalo: 'Zalo', tiktok: 'TikTok', youtube: 'YouTube', 'hht.edu.vn': 'Website Trường' };
 const csvCell = (x) => {
   let s = String(x ?? '');
   if (/^[=+\-@]/.test(s)) s = `'${s}`;
@@ -45,9 +46,9 @@ function publicRegistrationRoutes({ registrationService, visitorHash, limits }) 
 }
 
 const COLUMNS = [['STT', 6], ['Mã đăng ký', 16], ['Gửi lúc', 18], ['Trạng thái', 14], ['Họ tên', 24], ['Số điện thoại', 14], ['SĐT đã xác thực', 10],
-  ['Email', 28], ['Địa chỉ', 36], ['Nguyện vọng 1', 32], ['Nguyện vọng 2', 32], ['Nguyện vọng 3', 32], ['Cán bộ xử lý', 22], ['Ghi chú', 40]];
+  ['Email', 28], ['Địa chỉ', 36], ['Nguyện vọng 1', 32], ['Nguyện vọng 2', 32], ['Nguyện vọng 3', 32], ['Cán bộ xử lý', 22], ['Ghi chú', 40], ['Nguồn', 14], ['Trang vào đầu tiên', 26]];
 const rowOf = (x, i) => [i + 1, x.code, vnDateTime(x.created_at), STATUSES[x.status] || x.status, x.full_name, x.phone, x.phone_verified ? 'Có' : '',
-  x.email || '', x.address || '', ...[0, 1, 2].map((k) => (x.wishes[k] ? wishText(x.wishes[k]) : '')), x.handled_by_name || '', x.staff_note || ''];
+  x.email || '', x.address || '', ...[0, 1, 2].map((k) => (x.wishes[k] ? wishText(x.wishes[k]) : '')), x.handled_by_name || '', x.staff_note || '', SOURCE_LABEL[x.source] || x.source || '', x.landing_page || ''];
 
 function adminRegistrationRoutes({ registrationService }) {
   const r = express.Router();
@@ -95,6 +96,7 @@ function adminRegistrationRoutes({ registrationService }) {
     await wb.xlsx.write(res);
     return res.end();
   }));
+  r.get('/:id/history', ah(async (req, res) => res.json({ items: await registrationService.history(v.idParam(req.params)) })));
   r.put('/:id', ah(async (req, res) => {
     const has = (k) => Object.prototype.hasOwnProperty.call(req.body || {}, k);
     res.json(await registrationService.update(v.idParam(req.params), {

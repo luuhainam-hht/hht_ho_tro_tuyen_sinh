@@ -61,7 +61,10 @@ function createApp(c) {
   // Ảnh thẻ cán bộ tư vấn (data URL đã thu nhỏ ở trình duyệt, ≤ 512 KB ảnh) cần body lớn hơn 64 KB: chỉ mở cho đúng 2 đường này.
   app.use(PHOTO_UPLOAD_PATH, express.json({ limit: PHOTO_BODY_LIMIT }));
   app.use(MEDIA_UPLOAD_PATH, express.json({ limit: MEDIA_BODY_LIMIT }));
+  app.use('/api/admin/import/paste', express.json({ limit: '600kb' })); // bảng dán từ Excel (Nhập liệu AI)
   app.use(express.json({ limit: JSON_BODY_LIMIT, verify: (req, _res, buf) => { if (req.originalUrl.startsWith('/api/messenger')) req.rawBody = buf; } }));
+  // Sau khi đọc xong body: ngữ cảnh (nguồn thí sinh) giữ nguyên tới lúc ghi CSDL.
+  app.use(require('./utils/requestContext').middleware);
 
   app.use('/api/auth/login', limits.login);
   app.use('/api', limits.api);
@@ -84,6 +87,8 @@ function createApp(c) {
   app.use('/api/admin/system', staff, require('./routes/adminConfigRoutes')(deps));
   app.use('/api/admin/ai', staff, require('./routes/adminAiRoutes')(deps));
   app.use('/api/admin/audit', staff, require('./routes/adminAuditRoutes')(deps));
+  app.use('/api/admin/archive', staff, require('./routes/adminArchiveRoutes')(deps));
+  app.use('/api/admin/import', staff, require('./routes/adminImportRoutes')(deps));
   app.use('/api/admin/recommend', staff, require('./routes/adminRecommendRoutes')(deps));
   const content = require('./routes/contentRoutes');
   const adminContent = require('./routes/adminContentRoutes');

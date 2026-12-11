@@ -11,7 +11,7 @@
  */
 const { normalizeVi, coverage } = require('../../utils/textNormalize');
 const { vnToday } = require('../../utils/time');
-const { LEVELS, LEVEL_LIST, AUDIENCES, COPY_TYPES } = require('../../constants/catalog');
+const { LEVELS, LEVEL_LIST, AUDIENCES, COPY_TYPES, levelAbbr: abbrOf } = require('../../constants/catalog');
 const majorProgramRepository = require('../../repositories/majorProgramRepository');
 const { phoneDisplay } = require('../contactCardService');
 
@@ -70,6 +70,8 @@ function tuitionSentence(m) {
     }
     parts.push(svText);
   }
+  const onlyLv = (m.support_levels || []).filter((l) => (m.levels || []).includes(l));
+  if (onlyLv.length && (m.state_support || m.enterprise_support)) parts.push(`hỗ trợ học phí chỉ áp dụng hệ ${onlyLv.map(abbrOf).join(', ')}, các hệ khác (vd. Liên thông) không được hỗ trợ`);
   if (m.support_needs_verify && (m.state_support || m.enterprise_support)) parts.push('mức hỗ trợ cần Trung tâm Tuyển sinh xác nhận');
   return parts.join('; ');
 }
@@ -118,7 +120,7 @@ function createLiveKnowledge({ db, configService, logger = console }) {
     const year = configService.get('CURRENT_ADMISSION_YEAR');
     const today = vnToday();
     const [{ rows: majors }, { rows: items }, programsByMajor] = await Promise.all([
-      db.query(`SELECT code, name, faculty, levels, duration, tuition_per_month_min, tuition_per_month_max, state_support, enterprise_support,
+      db.query(`SELECT code, name, faculty, levels, duration, tuition_per_month_min, tuition_per_month_max, support_levels, state_support, enterprise_support,
                        support_needs_verify, quota_9plus_cs1, quota_9plus_cs2, description, support_mode, support_custom,
                        career_paths, highlights, salary_min, salary_max, job_placement, placement_note, curriculum, skills
                   FROM majors WHERE is_active AND admission_year = ? ORDER BY faculty, name`, [year]),

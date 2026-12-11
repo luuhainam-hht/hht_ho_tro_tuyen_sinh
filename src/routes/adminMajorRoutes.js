@@ -72,6 +72,21 @@ function majorFields(body, { creating = false } = {}) {
     support_custom: body?.supportCustom === '' ? null : (v.str(body, 'supportCustom', { label: 'Cách tính hỗ trợ khác', max: 1000 }) ?? undefined),
     recommend_priority: v.bool(body, 'recommendPriority') ?? undefined,
   };
+  // Ô chữ để trống = xóa nội dung (trước đây gửi chuỗi rỗng bị bỏ qua nên không xóa được ghi chú nội bộ).
+  for (const [col, key] of [['internal_note', 'internalNote'], ['description', 'description'], ['duration', 'duration']]) {
+    if (body?.[key] === '' || (body?.[key] !== undefined && body[key] !== null && String(body[key]).trim() === '')) fields[col] = col === 'description' ? '' : null;
+  }
+  if (body?.occupationCode !== undefined) {
+    const oc = String(body.occupationCode ?? '').trim();
+    if (oc && !MAJOR_CODE.test(oc)) throw new HttpError(400, 'Mã nghề chỉ gồm chữ, số, dấu chấm, gạch (2–30 ký tự)');
+    fields.occupation_code = oc || null;
+  }
+  // Hệ được hỗ trợ học phí (rỗng = mọi hệ của ngành). Vd. ngành giảm học phí hệ CĐ nhưng hệ Liên thông không giảm.
+  if (body?.supportLevels !== undefined) {
+    const sl = v.strArray(body, 'supportLevels', { label: 'Hệ được hỗ trợ', maxItems: 30 });
+    if (!sl.every((l) => levelCodes().includes(l))) throw new HttpError(400, 'Hệ được hỗ trợ không hợp lệ');
+    fields.support_levels = [...new Set(sl)];
+  }
   Object.assign(fields, detailFields(body));
   if (fields.support_mode === 'CUSTOM' && body?.supportCustom !== undefined && !fields.support_custom) throw new HttpError(400, 'Nhập cách tính hỗ trợ học phí khác (vd: miễn 100% học phí giai đoạn Trung cấp theo NĐ 81)');
   // Cho phép xóa trắng mức hỗ trợ (gửi chuỗi rỗng) – normalizeSupport trả null.
@@ -265,6 +280,28 @@ function programDiff(before = [], after = []) {
   return out;
 }
 
+
+/**
+ * Đổi mã ngành (vd. tách "Du lịch" thành mã đầu 5 cho Trung cấp, đầu 6 cho Cao đẳng). Bảng theo hệ, kinh phí, lịch hẹn,
+ * mục hồ sơ, câu hỏi chờ cán bộ đi theo mã mới (khóa ngoại ON UPDATE CASCADE); nguyện vọng đăng ký xét tuyển và
+ * nhật ký chat được thay mã trong dữ liệu JSON/mảng.
+ */
+async function renameMajorCode(c, cur, newCode, { actor, ip }) {
+  const { rows: dup } = await c.query('SELECT name FROM majors WHERE code = ?', [newCode]);
+  if (dup[0]) throw new HttpError(409, `Mã ngành ${newCode} đang dùng cho ngành "${dup[0].name}". Đổi mã ngành đó trước hoặc chọn mã khác.`);
+  const old = cur.code;
+  await c.query('UPDATE majors SET code = ?, occupation_code = CASE WHEN occupation_code IS NULL OR occupation_code = ? THEN ? ELSE occupation_code END WHERE code = ?', [newCode, old, newCode, old]);
+  await c.query('UPDATE chat_messages SET major_codes = array_replace(major_codes, ?, ?) WHERE ? = ANY(major_codes)', [old, newCode, old]);
+  await c.query(
+    `UPDATE online_registrations r SET wishes = (
+        SELECT jsonb_agg(CASE WHEN w ->> 'majorCode' = ? THEN jsonb_set(w, '{majorCode}', to_jsonb(?::text)) ELSE w END ORDER BY i)
+          FROM jsonb_array_elements(r.wishes) WITH ORDINALITY AS t(w, i))
+      WHERE r.wishes @> ?::jsonb`,
+    [old, newCode, JSON.stringify([{ majorCode: old }])],
+  );
+  await auditRepository.insert(c, { actorId: actor.id, action: 'MAJOR_RENAME_CODE', targetType: 'MAJOR', targetId: newCode, payload: { name: cur.name, from: old, to: newCode }, ip });
+}
+
 module.exports = function adminMajorRoutes({ db, configService, levelService, feeService, quotaService, mediaService = null, broadcast = () => {} }) {
   const r = express.Router();
   const year = () => configService.get('CURRENT_ADMISSION_YEAR');
@@ -299,7 +336,10 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
       const created = await majorRepository.insert(c, {
         ...definedOnly(fields), code, occupation_code: v.str(req.body, 'occupationCode', { max: 30 }) || code, admission_year: year(),
       });
-      if (!created) throw new HttpError(409, 'Mã ngành đã tồn tại');
+      if (!created) {
+        const { rows: dup } = await c.query('SELECT name FROM majors WHERE code = ?', [code]);
+        throw new HttpError(409, `Mã ngành ${code} đang dùng cho ngành "${dup[0]?.name || '?'}". Nhập mã khác, hoặc vào Sửa ngành đó để đổi mã trước.`);
+      }
       const saved = await savePrograms(c, code, programs);
       await auditRepository.insert(c, { actorId: req.user.id, action: 'MAJOR_CREATE', targetType: 'MAJOR', targetId: code, payload: { ...definedOnly(fields), programs }, ip: req.ip });
       return { ...(await majorRepository.findByCodeForUpdate(c, code)), programs: saved };
@@ -317,10 +357,24 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
     jsonbify(fields);
     const fac = scopedFaculty(req.user);
     if (fac && fields.faculty !== undefined && fields.faculty !== fac) throw new HttpError(403, 'Cán bộ Khoa không chuyển ngành sang khoa khác');
+    const newCode = req.body?.newCode === undefined || String(req.body.newCode).trim() === code ? null
+      : v.str(req.body, 'newCode', { label: 'Mã ngành mới', required: true, max: 30, pattern: MAJOR_CODE, patternMessage: 'Mã ngành chỉ gồm chữ, số, dấu chấm, gạch (2–30 ký tự)' });
+    let finalCode = code;
     const major = await db.withTransaction(async (c) => {
-      const cur = await majorRepository.findByCodeForUpdate(c, code);
+      let cur = await majorRepository.findByCodeForUpdate(c, code);
       if (!cur) throw new HttpError(404, 'Không tìm thấy ngành');
       if (fac && cur.faculty !== fac) throw new HttpError(403, `Bạn chỉ được sửa ngành của khoa ${fac}`);
+      if (newCode) {
+        await renameMajorCode(c, cur, newCode, { actor: req.user, ip: req.ip });
+        cur = await majorRepository.findByCodeForUpdate(c, newCode);
+        finalCode = newCode;
+      }
+      return saveMajor(c, finalCode, cur);
+    });
+    broadcast('CATALOG_UPDATED', { type: 'MAJOR', code: finalCode, oldCode: newCode ? code : undefined });
+    res.json({ major });
+
+    async function saveMajor(c, code, cur) {
       const programsBefore = await majorProgramRepository.listByMajor(c, code);
       const merged = { state: fields.state_support !== undefined ? fields.state_support : cur.state_support, ent: fields.enterprise_support !== undefined ? fields.enterprise_support : cur.enterprise_support };
       const pct = (s) => { const m = /^(\d{1,3})%$/.exec(s || ''); return m ? Number(m[1]) : 0; };
@@ -332,12 +386,10 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
       const changes = diff(cur, after, ['name', 'faculty', 'description', 'state_support', 'enterprise_support', 'support_needs_verify', 'is_active', 'internal_note',
         'quota_limit', 'quota_warn_at', 'support_mode', 'support_custom', 'recommend_priority', 'levels', 'tuition_per_month_min', 'tuition_per_month_max',
         'highlights', 'career_paths', 'skills', 'curriculum', 'facilities', 'salary_min', 'salary_max', 'job_placement', 'placement_note', 'training_forms', 'work_styles',
-        'cover_media_id', 'gallery', 'profile_is_sample']);
+        'cover_media_id', 'gallery', 'profile_is_sample', 'support_levels', 'occupation_code']);
       await auditRepository.insert(c, { actorId: req.user.id, action: 'MAJOR_UPDATE', targetType: 'MAJOR', targetId: code, payload: { name: after.name, changes, programs: programDiff(programsBefore, saved) }, ip: req.ip });
       return { ...after, programs: saved };
-    });
-    broadcast('CATALOG_UPDATED', { type: 'MAJOR', code });
-    res.json({ major });
+    }
   }));
   // Xóa ngành: còn lịch hẹn chưa xử lý thì phải xác nhận (force); lịch hẹn cũ giữ lại, chỉ bỏ liên kết ngành.
   majors.delete('/:code', requirePermission('MAJOR_DELETE'), ah(async (req, res) => {

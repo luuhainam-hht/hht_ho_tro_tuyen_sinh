@@ -1,4 +1,5 @@
 'use strict';
+const requestContext = require('../../utils/requestContext');
 /**
  * M6 (nhánh "chuẩn bị ở nhà") – Đặt lịch hẹn nộp hồ sơ. KHÔNG cấp số thứ tự; thí sinh nhận MÃ HẸN.
  *   BOOKED -> CHECKED_IN -> COMPLETED      BOOKED -> CANCELLED      BOOKED -> NO_SHOW (job cuối ngày)
@@ -111,6 +112,8 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
   }
 
   async function book(input, now = new Date()) {
+    // Đọc nguồn thí sinh TRƯỚC khi vào giao dịch (lấy kết nối từ pool có thể mất ngữ cảnh yêu cầu).
+    const { source } = requestContext.current();
     assertEnabled();
     const {
       audience, majorCode = null, slotId, confirmedDocCodes = [], contactName = null, contactPhone = null, contactEmail = null, contactAddress = null,
@@ -155,6 +158,7 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
         await c.query('SAVEPOINT appt_code');
         try {
           row = await appointmentRepository.insert(c, {
+            source,
             id: uuid(), code: appointmentCode.generate(), slotId, audience, majorCode, checklistSnapshot: check.snapshot,
             contactName, contactPhone, contactEmail, contactAddress, phoneVerified, consent: Boolean(consent && (contactPhone || contactEmail)), visitorHash,
           });

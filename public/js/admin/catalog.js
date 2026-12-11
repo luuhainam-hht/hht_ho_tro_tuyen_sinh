@@ -155,7 +155,9 @@
     const form = el('form', { class: 'form panel mb-m', 'data-action': 'major-save', 'data-code': d.code || '' },
       el('h3', {}, creating ? 'Thêm ngành mới' : `Sửa ngành: ${d.name}`),
       el('div', { class: 'form-grid' },
-        creating ? el('label', {}, 'Mã ngành', el('input', { name: 'code', required: true, placeholder: 'vd: 6480201', maxlength: '30' }), el('span', { class: 'hint' }, 'Mã nghề nhà nước hoặc mã nội bộ')) : null,
+        creating ? el('label', {}, 'Mã ngành', el('input', { name: 'code', required: true, placeholder: 'vd: 6480201', maxlength: '30' }), el('span', { class: 'hint' }, 'Mã nghề nhà nước hoặc mã nội bộ; không trùng ngành khác'))
+          : el('label', {}, 'Mã ngành', el('input', { name: 'newCode', value: d.code, required: true, maxlength: '30' }), el('span', { class: 'hint' }, 'Sửa được: lịch hẹn, hồ sơ, kinh phí của ngành đi theo mã mới')),
+        el('label', {}, 'Mã nghề (hiện cho thí sinh)', el('input', { name: 'occupationCode', value: creating ? '' : (d.occupation_code || ''), maxlength: '30', placeholder: 'Để trống = dùng mã ngành' }), el('span', { class: 'hint' }, 'Trung cấp thường đầu 5, Cao đẳng đầu 6')),
         el('label', {}, 'Tên ngành', el('input', { name: 'name', value: d.name || '', required: true, maxlength: '200' })),
         facultyField),
       programGrid(d),
@@ -173,6 +175,10 @@
           el('div', { class: 'support-calc', id: 'support-calc' })),
         el('div', { 'data-support': 'CUSTOM' },
           el('label', {}, 'Mô tả cách hỗ trợ học phí', el('textarea', { name: 'supportCustom', rows: '3', maxlength: '1000', placeholder: 'vd: Miễn 100% học phí giai đoạn Trung cấp (Nghị định 81/2021); giai đoạn Cao đẳng đóng 1.800.000 đ/tháng' }, d.support_custom || ''))),
+        el('div', { class: 'mt-xs' }, el('span', { class: 'setting-name' }, 'Hỗ trợ áp dụng cho hệ'),
+          el('span', { class: 'hint' }, ' Không tích = mọi hệ của ngành. Vd. chỉ tích CĐ nếu hệ Liên thông không được giảm.'),
+          el('div', { class: 'btn-row', id: 'support-levels' }, programLevels(d).map(([code, label]) => el('label', { class: 'check' },
+            el('input', { type: 'checkbox', name: 'supportLevels', value: code, checked: (d.support_levels || []).includes(code) }), label)))),
         el('label', { class: 'check mt-xs' }, el('input', { type: 'checkbox', name: 'supportNeedsVerify', checked: Boolean(d.support_needs_verify) }), 'Mức hỗ trợ học phí cần xác minh (hiện ghi chú "cần xác nhận")')),
       el('fieldset', { class: 'quota-box' }, el('legend', {}, 'Giới hạn chỉ tiêu nhận hồ sơ'),
         el('p', { class: 'hint' }, 'Bật khi ngành chỉ nhận một số lượng hồ sơ nhất định. Đủ chỉ tiêu thì thí sinh không chọn được ngành khi đặt lịch; sắp đủ thì hiện cảnh báo vàng "còn N suất".'),
@@ -267,7 +273,8 @@
     const fd = new FormData(f);
     const quotaOn = fd.get('quotaOn') === 'on';
     const body = {
-      name: fd.get('name'), description: fd.get('description') || '', internalNote: fd.get('internalNote') || undefined,
+      name: fd.get('name'), description: fd.get('description') || '', internalNote: fd.get('internalNote') ?? '',
+      occupationCode: fd.get('occupationCode') ?? '', supportLevels: fd.getAll('supportLevels'),
       highlights: fd.get('highlights') || '', careerPaths: fd.get('careerPaths') || '', curriculum: fd.get('curriculum') || '', skills: fd.get('skills') || '',
       facilities: fd.get('facilities') || '', placementNote: fd.get('placementNote') || '', jobPlacement: fd.get('jobPlacement') === 'on',
       salaryMin: fd.get('salaryMin') === '' ? '' : Math.round(Number(fd.get('salaryMin')) * 1e6), salaryMax: fd.get('salaryMax') === '' ? '' : Math.round(Number(fd.get('salaryMax')) * 1e6),
@@ -284,6 +291,7 @@
     if (quotaOn && body.quotaLimit === '') throw new Error('Nhập số hồ sơ tối đa hoặc bỏ chọn "Giới hạn chỉ tiêu"');
     if (!majorScope) body.faculty = fd.get('faculty');
     if (fd.get('code')) body.code = fd.get('code');
+    if (fd.get('newCode')) body.newCode = String(fd.get('newCode')).trim();
     return body;
   }
 

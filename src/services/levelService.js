@@ -15,6 +15,7 @@ const toLevel = (r) => ({
   code: r.code, abbr: r.abbr, shortName: r.short_name, name: r.name, description: r.description || '',
   educationLevels: r.education_levels || [], orderNo: r.order_no, isActive: r.is_active, nextLevels: r.next_levels || [],
   roadmapNote: r.roadmap_note || '', roadmapDuration: r.roadmap_duration || '', universityPath: r.university_path === true,
+  roadmapSteps: Array.isArray(r.roadmap_steps) ? r.roadmap_steps : [],
 });
 
 /** Mã hệ tự sinh từ tên viết tắt khi cán bộ không nhập: "Liên thông ĐH" -> "LIEN_THONG_DH". */
@@ -70,6 +71,19 @@ function createLevelService({ db, broadcast = () => {}, logger = console }) {
       out.roadmap_duration = t;
     }
     if (body?.universityPath !== undefined) out.university_path = body.universityPath === true;
+    // Mốc trên sơ đồ dòng thời gian (kiểu "Lợi ích học hệ 9+"): [{ years: số năm kể từ lúc vào học, text: việc đạt được }].
+    if (body?.roadmapSteps !== undefined) {
+      const raw = Array.isArray(body.roadmapSteps) ? body.roadmapSteps : [];
+      if (raw.length > 8) throw new HttpError(400, 'Tối đa 8 mốc cho mỗi hệ');
+      const steps = raw.map((s, i) => {
+        const years = Number(String(s?.years ?? '').replace(',', '.'));
+        const text = String(s?.text ?? '').trim();
+        if (!Number.isFinite(years) || years <= 0 || years > 10) throw new HttpError(400, `Mốc ${i + 1}: số năm từ 0,25 đến 10`);
+        if (!text || text.length > 80) throw new HttpError(400, `Mốc ${i + 1}: ghi việc đạt được (tối đa 80 ký tự)`);
+        return { years: Math.round(years * 100) / 100, text };
+      }).sort((a, b) => a.years - b.years);
+      out.roadmap_steps = JSON.stringify(steps);
+    }
     if (body?.nextLevels !== undefined) {
       if (!Array.isArray(body.nextLevels) || body.nextLevels.length > 10 || !body.nextLevels.every((x) => typeof x === 'string' && CODE_RE.test(x))) throw new HttpError(400, 'Hệ học tiếp không hợp lệ');
       out.next_levels = [...new Set(body.nextLevels)];

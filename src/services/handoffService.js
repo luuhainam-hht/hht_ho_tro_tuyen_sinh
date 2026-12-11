@@ -1,4 +1,5 @@
 'use strict';
+const requestContext = require('../utils/requestContext');
 /**
  * Chuyển câu hỏi cho cán bộ (chỉ khi thí sinh tự đồng ý để lại liên hệ).
  *   NEW -> ASSIGNED -> ANSWERED -> CLOSED   (NEW -> CLOSED khi trùng/spam)
@@ -17,12 +18,13 @@ const TRANSITIONS = { NEW: ['ASSIGNED', 'ANSWERED', 'CLOSED'], ASSIGNED: ['ANSWE
 
 function createHandoffService({ db, configService, broadcast, classifier }) {
   async function create({ sessionId, question, contactName, contactPhone, contactEmail, consent }) {
+    const { source } = requestContext.current(); // đọc trước giao dịch
     if (!configService.get('HANDOFF_ENABLED')) throw new HttpError(403, 'Chức năng gửi câu hỏi cho cán bộ đang tạm tắt');
     if (consent !== true) throw new HttpError(400, 'Bạn cần đồng ý để nhà trường dùng thông tin liên hệ trả lời câu hỏi');
     if (!contactPhone && !contactEmail) throw new HttpError(400, 'Vui lòng để lại số điện thoại hoặc email');
     if (sessionId && !(await chatRepository.findSession(db, sessionId))) sessionId = null;
     const h = await db.withTransaction(async (c) => {
-      const row = await handoffRepository.insert(c, { sessionId, question, contactName, contactPhone, contactEmail, consent });
+      const row = await handoffRepository.insert(c, { sessionId, question, contactName, contactPhone, contactEmail, consent, source });
       // Ghi nhật ký (không chứa liên hệ; câu hỏi đã che SĐT/email) -> nhóm Telegram cán bộ được báo ngay.
       await auditRepository.insert(c, {
         actorId: null, action: 'HANDOFF_CREATED', targetType: 'HANDOFF', targetId: row.id,

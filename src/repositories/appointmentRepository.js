@@ -53,10 +53,11 @@ async function listSlotsForAdmin(c, { from, to }) {
 async function insert(c, a) {
   const { rows } = await c.query(
     `INSERT INTO appointments (id, code, slot_id, audience, major_code, checklist_snapshot, contact_name, contact_phone, contact_email, consent, visitor_hash,
-                               contact_address, phone_verified)
-     VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+                               contact_address, phone_verified, source)
+     VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [a.id, a.code, a.slotId, a.audience, a.majorCode ?? null, JSON.stringify(a.checklistSnapshot), a.contactName ?? null,
-      a.contactPhone ?? null, a.contactEmail ?? null, a.consent, a.visitorHash ?? null, a.contactAddress ?? null, Boolean(a.phoneVerified)],
+      a.contactPhone ?? null, a.contactEmail ?? null, a.consent, a.visitorHash ?? null, a.contactAddress ?? null, Boolean(a.phoneVerified),
+      a.source ?? null],
   );
   return rows[0];
 }

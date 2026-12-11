@@ -73,7 +73,7 @@
   async function init() {
     const meta = await hht.meta();
     requireComplete = meta.config?.APPOINTMENT_REQUIRE_COMPLETE !== false;
-    const hint = { CHINH_QUY: 'Đã tốt nghiệp THPT hoặc THCS', HE_9_PLUS: 'Vào lớp 10 hệ 9+', BO_DOI: 'Có thẻ học nghề' };
+    const hint = { CHINH_QUY: 'Đã tốt nghiệp THPT hoặc THCS', HE_9_PLUS: 'Vào lớp 10 hệ 9+', BO_DOI: 'Có thẻ học nghề', LIEN_THONG: 'Học lên Cao đẳng', TRUNG_HOC_NGHE: 'Văn hóa THPT + học nghề' };
     $('#audiences').replaceChildren(...Object.entries(meta.audiences).map(([k, v]) => el('button', { type: 'button', class: 'choice', 'data-action': 'pick-audience', 'data-audience': k, 'aria-pressed': 'false' }, v, el('small', {}, hint[k]))));
     actionDelegate.register({ 'pick-audience': (b) => pick(b.dataset.audience), 'to-booking': toBooking });
     $('#doc-list').addEventListener('change', update);

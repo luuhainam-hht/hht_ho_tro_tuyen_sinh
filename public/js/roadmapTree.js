@@ -1,16 +1,36 @@
 /**
- * Sơ đồ cây lộ trình học tập – vẽ TỪ DƯỚI LÊN: gốc là trình độ hiện tại của thí sinh (lớp 9 / lớp 12 / đã có bằng),
- * nhánh là các hệ được học (theo "trình độ đầu vào" của từng hệ), lên tiếp theo "hệ học tiếp" (Phòng Tuyển sinh cấu hình
- * ở danh mục hệ), rồi liên thông Đại học và ngọn là việc làm. Đường nối vẽ bằng SVG theo vị trí thật của các nút,
- * tự vẽ lại khi đổi cỡ màn hình. Dùng ở trang Lộ trình học tập và tab "Lộ trình" của trang chi tiết ngành.
+ * Sơ đồ cây lộ trình học tập – vẽ TỪ DƯỚI LÊN: gốc là trình độ hiện tại của thí sinh (lớp 9 ≈ 15 tuổi / lớp 12 ≈ 18 tuổi /
+ * đã có bằng), nhánh là các hệ được học (theo "trình độ đầu vào"), lên tiếp theo "hệ học tiếp", rồi liên thông Đại học và
+ * ngọn là việc làm. Mỗi nút hệ ghi các MỐC theo tuổi (vd Hệ 9+: 17 tuổi nhận bằng Trung cấp, 18 tuổi bằng THPT, 19 tuổi
+ * bằng Cao đẳng) – mốc Phòng Tuyển sinh khai ở Quản trị › Lộ trình học tập, hệ chưa khai thì suy từ thời gian học.
+ * Đường nối vẽ bằng SVG theo vị trí thật của các nút, tự vẽ lại khi đổi cỡ màn hình.
+ * Dùng ở trang Lộ trình học tập, tab "Lộ trình" của trang chi tiết ngành và phần Xem trước trong quản trị.
  */
 (function () {
   'use strict';
   const EDU = { THCS: 'Tốt nghiệp lớp 9 (THCS)', THPT: 'Tốt nghiệp lớp 12 (THPT)', HIGHER: 'Đã có bằng Trung cấp / Cao đẳng / Đại học' };
+  const START_AGE = { THCS: 15, THPT: 18, HIGHER: null };
+  const UNI_YEARS = 1.5; // liên thông Đại học sau Cao đẳng (khi hệ chưa khai mốc Đại học)
   const ns = 'http://www.w3.org/2000/svg';
-  // Hệ nối lên "Liên thông Đại học": Phòng Tuyển sinh tích ở Quản trị › Lộ trình học tập (dữ liệu cũ: đoán theo tên hệ).
   const isCollege = (l) => (l.universityPath !== undefined ? l.universityPath : (l.code === 'CAO_DANG' || l.code === 'HE_9_PLUS' || /cao đẳng/i.test(l.name)));
+  const isUni = (text) => /đại học/i.test(text || '');
   const clip = (s, n = 140) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s || '');
+  const fmt = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
+
+  /** "Khoảng 2 năm", "4 năm (3 + 1)", "18 tháng" -> số năm; không đọc được -> null. */
+  function yearsOf(text) {
+    const s = String(text || '').toLowerCase();
+    const y = /(\d+(?:[.,]\d+)?)\s*(?:–|-|đến)?\s*(?:\d+(?:[.,]\d+)?\s*)?năm/.exec(s);
+    if (y) return Number(y[1].replace(',', '.'));
+    const m = /(\d+)\s*(?:–|-)?\s*(?:\d+\s*)?tháng/.exec(s);
+    return m ? Number(m[1]) / 12 : null;
+  }
+  /** Mốc của một hệ: [{ years, text }] – cấu hình, không có thì "Nhận bằng <hệ>" sau thời gian học. */
+  function stepsOf(l, prog) {
+    if (l.roadmapSteps?.length) return l.roadmapSteps.map((s) => ({ years: Number(s.years), text: s.text }));
+    const y = yearsOf(prog?.duration || l.roadmapDuration || l.typicalDuration || '');
+    return [{ years: y, text: `${/sơ cấp/i.test(l.shortName) ? 'Nhận chứng chỉ' : 'Nhận bằng'} ${l.shortName}` }];
+  }
 
   /** Dựng tầng: trả { rows: [[node]], edges: [[fromId, toId, dashed]] } – rows[0] là tầng dưới cùng. */
   function build(data, education) {
@@ -19,7 +39,11 @@
     const levels = data.levels.filter((l) => inMajor(l.code));
     const byCode = Object.fromEntries(levels.map((l) => [l.code, l]));
     const entry = levels.filter((l) => (l.educationLevels || []).includes(education));
+    const start = START_AGE[education] ?? null;
     const depth = new Map(entry.map((l) => [l.code, 1]));
+    const begin = new Map(entry.map((l) => [l.code, 0])); // số năm kể từ điểm xuất phát lúc bắt đầu học hệ này (sớm nhất)
+    const steps = new Map(levels.map((l) => [l.code, stepsOf(l, prog[l.code])]));
+    const span = (code) => Math.max(0, ...steps.get(code).filter((s) => !isUni(s.text)).map((s) => s.years || 0));
     const edges = [];
     const queue = entry.map((l) => l.code);
     const edgeKeys = new Set();
@@ -29,25 +53,42 @@
         if (!byCode[next] || next === code) continue;
         if (!edgeKeys.has(`${code}>${next}`)) { edgeKeys.add(`${code}>${next}`); edges.push([code, next, false]); }
         const d = depth.get(code) + 1;
+        const b = begin.get(code) + span(code);
+        if (!begin.has(next) || begin.get(next) > b) begin.set(next, b);
         if (!depth.has(next) || depth.get(next) < d) { if (d <= 6) { depth.set(next, d); queue.push(next); } }
       }
     }
+    // "Tuổi 17" khi biết tuổi xuất phát; đã có bằng thì "Sau 2 năm".
+    const when = (years) => (years === null || years === undefined || Number.isNaN(years) ? null
+      : start !== null ? `Tuổi ${fmt(start + years)}` : `Sau ${fmt(years)} năm`);
     const node = (l) => {
       const p = prog[l.code] || {};
+      const b = begin.get(l.code) || 0;
+      const own = steps.get(l.code).filter((s) => !isUni(s.text));
       return {
-        id: l.code, kind: 'level', title: l.shortName === l.abbr ? l.shortName : `${l.shortName}`, abbr: l.abbr,
-        duration: p.duration || l.roadmapDuration || l.typicalDuration || '', text: clip(p.studyContent || l.roadmapNote || l.description || l.name),
+        id: l.code, kind: 'level', title: l.shortName, abbr: l.abbr,
+        duration: p.duration || l.roadmapDuration || l.typicalDuration || '',
+        startAt: depth.get(l.code) > 1 ? when(b) : null,
+        milestones: own.map((s) => ({ at: s.years ? when(b + s.years) : null, text: s.text })),
+        text: clip(p.studyContent || l.roadmapNote || '', 120),
       };
     };
     const maxD = Math.max(1, ...depth.values());
-    const rows = [[{ id: 'ROOT', kind: 'root', title: EDU[education] || education, text: data.major ? `Quan tâm ngành ${data.major.name}` : 'Điểm xuất phát của em' }]];
+    const rows = [[{ id: 'ROOT', kind: 'root', title: EDU[education] || education, startAt: start !== null ? `Khoảng ${start} tuổi` : null,
+      text: data.major ? `Quan tâm ngành ${data.major.name}` : 'Điểm xuất phát của em' }]];
     for (let d = 1; d <= maxD; d += 1) rows.push(levels.filter((l) => depth.get(l.code) === d).map(node));
     for (const l of entry) edges.push(['ROOT', l.code, false]);
-    // Liên thông Đại học sau các hệ có bằng Cao đẳng
+    // Liên thông Đại học sau các hệ có bằng Cao đẳng: tuổi sớm nhất = mốc "Đại học" đã khai, hoặc hết hệ + 1,5 năm.
     const colleges = levels.filter((l) => depth.has(l.code) && isCollege(l));
     const top = [];
     if (colleges.length) {
-      top.push({ id: 'UNI', kind: 'uni', title: hht.content('roadmap.university.title', 'Liên thông Đại học'), text: hht.content('roadmap.university.text', 'Tốt nghiệp Cao đẳng có thể học liên thông lên Đại học tại các trường liên kết.') });
+      const uniAt = Math.min(...colleges.map((l) => {
+        const u = steps.get(l.code).find((s) => isUni(s.text) && s.years);
+        return (begin.get(l.code) || 0) + (u ? u.years : span(l.code) + UNI_YEARS);
+      }));
+      top.push({ id: 'UNI', kind: 'uni', title: hht.content('roadmap.university.title', 'Liên thông Đại học'),
+        startAt: Number.isFinite(uniAt) && uniAt > 0 ? `Nhận bằng Đại học từ ${start !== null ? `khoảng ${fmt(start + uniAt)} tuổi` : `sau khoảng ${fmt(uniAt)} năm`}` : null,
+        text: hht.content('roadmap.university.text', 'Tốt nghiệp Cao đẳng có thể học liên thông lên Đại học tại các trường liên kết.') });
       for (const c of colleges) edges.push([c.code, 'UNI', false]);
     }
     if (top.length) rows.push(top);
@@ -62,14 +103,16 @@
     const hasNext = new Set(edges.filter(([a, b]) => byCode[a] && byCode[b]).map(([a]) => a));
     for (const l of levels.filter((x) => depth.has(x.code) && !hasNext.has(x.code))) edges.push([l.code, 'JOB', false]);
     if (top.length) edges.push(['UNI', 'JOB', false]);
-    return { rows: rows.filter((r) => r.length), edges, empty: !entry.length };
+    return { rows: rows.filter((r) => r.length), edges, empty: !entry.length, start };
   }
 
   function nodeEl(n) {
     return el('div', { class: `rm-node rm-node--${n.kind}`, 'data-node': n.id },
       n.kind === 'level' && n.abbr ? el('span', { class: 'rm-abbr' }, n.abbr) : null,
       el('strong', { class: 'rm-title' }, n.title),
+      n.startAt ? el('span', { class: 'rm-age' }, n.kind === 'level' ? `Vào học: ${n.startAt.toLowerCase()}` : n.startAt) : null,
       n.duration ? el('span', { class: 'rm-dur' }, `⏱ ${n.duration}`) : null,
+      n.milestones?.length ? el('ol', { class: 'rm-miles' }, n.milestones.map((m) => el('li', {}, m.at ? el('b', {}, m.at) : null, el('span', {}, m.text)))) : null,
       n.text ? el('span', { class: 'rm-text' }, n.text) : null,
       n.list?.length ? el('ul', { class: 'rm-list' }, n.list.map((x) => el('li', {}, x))) : null);
   }
@@ -105,8 +148,8 @@
       t.rows.map((row, i) => el('div', { class: 'rm-row', 'data-row': String(i) }, row.map(nodeEl))));
     const wrap = el('div', { class: 'rm-wrap' }, svg, tree);
     // Bản chữ cho trình đọc màn hình
-    const text = el('ol', { class: 'visually-hidden' }, t.rows.map((row) => el('li', {}, row.map((n) => `${n.title}${n.duration ? ` (${n.duration})` : ''}`).join(' hoặc '))));
-    host.replaceChildren(el('p', { class: 'small muted rm-hint' }, '↑ Đọc từ dưới lên: điểm xuất phát → hệ đào tạo → học tiếp → liên thông → việc làm. Tốt nghiệp hệ nào cũng có thể đi làm ngay.'), wrap, text);
+    const text = el('ol', { class: 'visually-hidden' }, t.rows.map((row) => el('li', {}, row.map((n) => `${n.title}${n.duration ? ` (${n.duration})` : ''}${(n.milestones || []).map((m) => `; ${m.at ? `${m.at}: ` : ''}${m.text}`).join('')}`).join(' hoặc '))));
+    host.replaceChildren(el('p', { class: 'small muted rm-hint' }, `↑ Đọc từ dưới lên: điểm xuất phát${t.start !== null ? ` (khoảng ${t.start} tuổi)` : ''} → hệ đào tạo (mốc nhận bằng theo tuổi) → học tiếp → liên thông → việc làm. Tốt nghiệp hệ nào cũng có thể đi làm ngay.`), wrap, text);
     const redraw = () => draw(wrap, t.edges);
     requestAnimationFrame(redraw);
     if (window.ResizeObserver) { const ro = new ResizeObserver(redraw); ro.observe(wrap); }
@@ -114,5 +157,5 @@
     document.fonts?.ready?.then(redraw);
   }
 
-  window.hhtRoadmap = { render, build, EDU };
+  window.hhtRoadmap = { render, build, EDU, yearsOf };
 })();

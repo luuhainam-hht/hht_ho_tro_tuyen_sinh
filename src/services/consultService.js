@@ -1,4 +1,5 @@
 'use strict';
+const requestContext = require('../utils/requestContext');
 /**
  * Tư vấn với cán bộ (trang Liên hệ › "Liên hệ với cán bộ"): thí sinh chọn hệ quan tâm + cô/thầy muốn được tư vấn
  * (hoặc để hệ thống chọn), để lại họ tên + SĐT -> yêu cầu tư vấn (handoff_requests, channel = CONTACT) giao cho cán bộ đó.
@@ -72,6 +73,7 @@ function createConsultService({ db, configService, broadcast = () => {} }) {
   }
 
   async function create(input, { ip = null } = {}) {
+    const { source } = requestContext.current(); // đọc trước giao dịch
     if (!enabled()) throw new HttpError(403, 'Chức năng đăng ký tư vấn với cán bộ đang tạm tắt – em gọi hotline tuyển sinh nhé');
     const { cardId = null, level = null, majorCode = null, contactName, contactPhone, contactEmail = null, consent, channel = 'CONTACT' } = input;
     let { question } = input;
@@ -96,10 +98,10 @@ function createConsultService({ db, configService, broadcast = () => {} }) {
       const requested = cardId ? cards.find((x) => Number(x.id) === Number(cardId)) : null;
       const note = pick.reassigned ? `Tự san sẻ: ${requested?.full_name || 'cán bộ được chọn'} đã đủ ${requested?.consult_capacity} người` : (pick.queued ? 'Cán bộ đang đủ số người – xếp hàng chờ' : null);
       const { rows } = await c.query(
-        `INSERT INTO handoff_requests (question, contact_name, contact_phone, contact_email, consent, status, assigned_to, channel, contact_card_id, requested_card_id, level, major_code, assign_note)
-         VALUES (?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+        `INSERT INTO handoff_requests (question, contact_name, contact_phone, contact_email, consent, status, assigned_to, channel, contact_card_id, requested_card_id, level, major_code, assign_note, source)
+         VALUES (?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
         [question, contactName, contactPhone, contactEmail, card?.staff_id ? 'ASSIGNED' : 'NEW', card?.staff_id || null, channel,
-          card?.id || null, requested?.id || null, level, major?.code || null, note],
+          card?.id || null, requested?.id || null, level, major?.code || null, note, source],
       );
       await auditRepository.insert(c, {
         actorId: null, action: 'HANDOFF_CREATED', targetType: 'HANDOFF', targetId: rows[0].id, ip,

@@ -56,9 +56,15 @@
     const studentCell = cell(SUPPORT_COLS[2], known ? `${student}%` : null, student, 'pct--student');
     if (!known) studentCell.replaceChildren(el('span', { class: 'small muted' }, 'Hỏi Trung tâm Tuyển sinh'));
     if (verify) studentCell.append(el('span', { class: 'tiny muted', title: 'Mức hỗ trợ cần Trung tâm Tuyển sinh xác nhận' }, '* cần xác nhận'));
+    // Hỗ trợ chỉ áp dụng cho một số hệ: ghi rõ dưới ô Nhà nước/Doanh nghiệp (vd. "chỉ hệ CĐ").
+    const only = (m.support_levels || []).filter((l) => (m.levels || []).includes(l));
+    const onlyNote = () => el('span', { class: 'tiny muted' }, `chỉ hệ ${only.map((l) => (LEVEL_COLS.find((c) => c.code === l)?.short || l)).join(', ')}`);
+    const stateCell = cell(SUPPORT_COLS[0], m.state_support, state);
+    const entCell = cell(SUPPORT_COLS[1], m.enterprise_support, ent);
+    if (only.length) { if (m.state_support) stateCell.append(onlyNote()); if (m.enterprise_support) entCell.append(onlyNote()); }
     return [
-      cell(SUPPORT_COLS[0], m.state_support, state),
-      cell(SUPPORT_COLS[1], m.enterprise_support, ent),
+      stateCell,
+      entCell,
       studentCell,
     ];
   }

@@ -22,7 +22,8 @@
   function support(m) {
     if (m.support_mode === 'CUSTOM') return m.support_custom || null;
     const s = [m.state_support && `Nhà nước ${m.state_support}`, m.enterprise_support && `Doanh nghiệp ${m.enterprise_support}`].filter(Boolean).join(' + ');
-    return s ? `${s}${m.support_needs_verify ? ' (cần xác nhận với Trung tâm)' : ''}` : null;
+    const only = (m.support_levels || []).filter((l) => (m.levels || []).includes(l));
+    return s ? `${s}${only.length ? ` – chỉ hệ ${only.map(levelName).join(', ')}` : ''}${m.support_needs_verify ? ' (cần xác nhận với Trung tâm)' : ''}` : null;
   }
   function quota(m) {
     const parts = (m.programs || []).map((p) => {

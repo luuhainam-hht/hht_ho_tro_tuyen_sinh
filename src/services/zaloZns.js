@@ -1,4 +1,5 @@
 'use strict';
+const { recordMessage } = require('./messageLog');
 /**
  * Gửi mã OTP cho thí sinh qua Zalo – dịch vụ tin mẫu ZNS/ZBS của Zalo Official Account (OA) của Trường.
  * Thí sinh nhận tin "Mã xác thực đặt lịch nộp hồ sơ…" ngay trong Zalo theo SỐ ĐIỆN THOẠI (không cần quan tâm OA trước).
@@ -156,6 +157,16 @@ function createZaloZns({ db, env, configService, logger = console, fetchImpl = (
 
   /** Gửi một tin mẫu ZBS bất kỳ (OTP, nhắc lịch hẹn…). Token hỏng -> làm mới, gửi lại 1 lần. */
   async function sendTemplate(phone, tplId, templateData, { purpose = 'tin' } = {}) {
+    try {
+      const r = await sendTemplateRaw(phone, tplId, templateData, { purpose });
+      await recordMessage(db, { channel: 'ZALO', purpose, phone, templateId: tplId, status: 'SENT', providerMsgId: r.msgId }, logger);
+      return r;
+    } catch (err) {
+      await recordMessage(db, { channel: 'ZALO', purpose, phone, templateId: tplId, status: 'FAILED', error: err.message }, logger);
+      throw err;
+    }
+  }
+  async function sendTemplateRaw(phone, tplId, templateData, { purpose = 'tin' } = {}) {
     const to = toZaloPhone(phone);
     if (!to) throw new Error('Số điện thoại không hợp lệ cho Zalo');
     if (!tplId) throw new Error('Chưa có mã mẫu tin Zalo');

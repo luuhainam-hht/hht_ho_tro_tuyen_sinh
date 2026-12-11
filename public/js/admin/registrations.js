@@ -2,6 +2,7 @@
   'use strict';
   /** Tab "Đăng ký xét tuyển": danh sách thí sinh đăng ký trực tuyến (họ tên, SĐT, email, địa chỉ, nguyện vọng). */
   const STATUS = { NEW: ['Mới gửi', 'badge--stop'], CONTACTED: ['Đã liên hệ', 'badge--wait'], CONFIRMED: ['Đã xác nhận', 'badge--go'], CANCELLED: ['Đã hủy', ''] };
+  const SOURCE = { direct: 'Vào thẳng', facebook: 'Facebook', google: 'Google', zalo: 'Zalo', tiktok: 'TikTok', youtube: 'YouTube', 'hht.edu.vn': 'Website Trường' };
   const wishText = (w) => `${w.majorName}${w.levelName ? ` – ${w.levelName}` : ''}`;
 
   async function refreshBadge() {
@@ -36,7 +37,8 @@
           el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'reg-export', 'data-format': 'xlsx' }, 'Xuất Excel'),
           el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'reg-export', 'data-format': 'csv' }, 'Xuất CSV')),
         admin.table(['Gửi lúc', 'Thí sinh', 'Nguyện vọng', 'Trạng thái', 'Cán bộ xử lý', ''], data.items.map((x) => el('tr', {},
-          el('td', { class: 'small' }, admin.dt(x.created_at), el('div', { class: 'tiny muted' }, x.code)),
+          el('td', { class: 'small' }, admin.dt(x.created_at), el('div', { class: 'tiny muted' }, x.code),
+            x.source ? el('div', { class: 'tiny muted', title: x.landing_page ? `Trang vào đầu tiên: ${x.landing_page}` : '' }, `Nguồn: ${SOURCE[x.source] || x.source}`) : null),
           el('td', {}, el('strong', {}, x.full_name),
             el('div', { class: 'small nowrap' }, el('a', { href: `tel:${x.phone}` }, x.phone), x.phone_verified ? el('span', { class: 'tiny muted', title: 'Đã xác thực OTP' }, ' ✓') : null, ' · ', el('a', { href: `https://zalo.me/${x.phone}`, target: '_blank', rel: 'noopener' }, 'Zalo')),
             x.email ? el('div', { class: 'tiny muted' }, x.email) : null,
@@ -54,6 +56,15 @@
     },
   });
 
+  const STATUS_NAME = (k) => (k ? (STATUS[k] || [k])[0] : '');
+  async function loadHistory(id, box) {
+    try {
+      const { items } = await apiClient.get(`/api/admin/registrations/${id}/history`);
+      box.replaceChildren(el('h4', { class: 'mb-0' }, 'Lịch sử xử lý'), el('ol', { class: 'small' }, items.map((h) => el('li', {},
+        `${admin.dt(h.created_at)} – `, h.from_status && h.from_status !== h.to_status ? `${STATUS_NAME(h.from_status)} → ${STATUS_NAME(h.to_status)}` : STATUS_NAME(h.to_status),
+        h.actor_name ? ` · ${h.actor_name}` : ' · thí sinh', h.note ? el('span', { class: 'muted' }, ` · ${h.note}`) : null))));
+    } catch (e) { box.replaceChildren(el('p', { class: 'small muted' }, e.message)); }
+  }
   function openDetail(id) {
     const x = ($('#tab')._regItems || []).find((r) => String(r.id) === String(id));
     if (!x) return;
@@ -67,6 +78,9 @@
         el('label', {}, 'Ghi chú (chỉ cán bộ xem)', el('textarea', { name: 'note', rows: '2', maxlength: '1000' }, x.staff_note || ''))),
       el('div', { class: 'btn-row' }, el('button', { type: 'submit', class: 'btn btn--sm btn--primary' }, 'Lưu'),
         el('a', { class: 'btn btn--sm', href: `tel:${x.phone}` }, 'Gọi'), el('a', { class: 'btn btn--sm', href: `https://zalo.me/${x.phone}`, target: '_blank', rel: 'noopener' }, 'Nhắn Zalo'))));
+    const hist = el('div', { class: 'mt-s' }, el('p', { class: 'small muted' }, 'Đang tải lịch sử…'));
+    box.firstChild.append(hist);
+    loadHistory(x.id, hist);
     box.scrollIntoView({ behavior: 'smooth' });
   }
 
