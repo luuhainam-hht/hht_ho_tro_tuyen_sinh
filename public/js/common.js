@@ -106,7 +106,8 @@
         fees.total ? el('tfoot', {}, el('tr', {}, el('th', {}, 'Tổng nộp khi nhập học'), el('th', { class: 'fee-amt' }, money(fees.total)))) : null) : null,
       redRows.length ? [el('h4', {}, 'Học bổng & miễn giảm'), el('ul', { class: 'fee-red' }, redRows)] : null,
       fees.bestCase !== null && fees.bestCase !== undefined && fees.total && fees.reductions.some((r) => r.amount)
-        ? el('p', { class: 'fee-example' }, 'Ví dụ: đạt đủ các học bổng/miễn giảm có số tiền ở trên, số phải nộp còn khoảng ', el('strong', {}, money(fees.bestCase)), '.') : null,
+        ? el('p', { class: 'fee-example' }, 'Ví dụ: đạt đủ các học bổng/miễn giảm có số tiền ở trên, ',
+          fees.bestCase > 0 ? ['số phải nộp còn khoảng ', el('strong', {}, money(fees.bestCase)), '.'] : [el('strong', {}, 'học bổng/miễn giảm đủ bù toàn bộ khoản nộp khi nhập học'), ' (số tiền cụ thể theo thông báo của Nhà trường).']) : null,
       el('p', { class: 'small muted mb-0' }, 'Mức thu cụ thể theo thông báo nhập học của Nhà trường; vui lòng hỏi Trung tâm Tuyển sinh nếu cần xác nhận.'));
   }
 

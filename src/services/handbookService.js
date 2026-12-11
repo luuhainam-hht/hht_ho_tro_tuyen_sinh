@@ -155,7 +155,9 @@ function createHandbookService({ db, configService, feeService = null, quotaServ
       };
     }
     const { rows: majors } = await db.query('SELECT code, name, faculty, levels FROM majors WHERE is_active AND admission_year = ? AND cardinality(levels) > 0 ORDER BY faculty, name', [year()]);
-    return { levels: levels.map((l) => ({ ...l, typicalDuration: typical[l.code] || null })), major, majors };
+    let layout = configService.getOr ? configService.getOr('ROADMAP_LAYOUT', {}) : configService.get('ROADMAP_LAYOUT');
+    if (!layout || typeof layout !== 'object') layout = {};
+    return { levels: levels.map((l) => ({ ...l, typicalDuration: typical[l.code] || null })), major, majors, layout };
   }
 
   const commonFees = () => (feeService ? feeService.common() : { items: [], total: 0, payable: [], reductions: [] });

@@ -113,8 +113,12 @@
       el('label', {}, 'Giới thiệu ngắn (hiện dưới tên)', intro, counter),
       manage ? el('label', {}, 'Tài khoản tự cập nhật thẻ này', el('select', { name: 'staffId' },
         el('option', { value: '' }, '— Chưa gắn (chỉ Phòng Tuyển sinh sửa) —'),
-        staffList.map((s) => el('option', { value: s.id, selected: d.staffId === s.id }, `${s.fullName} (${s.username})`))),
-      el('span', { class: 'hint' }, 'Gắn tài khoản đăng nhập của cô/thầy để họ tự đổi ảnh, số Zalo, giới thiệu ở tab này.')) : null,
+        [...new Set(staffList.map((s) => s.roleLabel))].map((label) => el('optgroup', { label },
+          staffList.filter((s) => s.roleLabel === label).map((s) => {
+            const other = s.cardId && s.cardId !== card?.id;
+            return el('option', { value: s.id, selected: d.staffId === s.id, disabled: other }, `${s.fullName} (${s.username})${other ? ` – đã gắn thẻ ${s.cardName}` : ''}`);
+          })))),
+      el('span', { class: 'hint' }, 'Chỉ hiện tài khoản Cán bộ tư vấn và Phòng Tuyển sinh. Gắn tài khoản của cô/thầy để họ tự đổi ảnh, số Zalo, giới thiệu ở tab này. Chưa có tài khoản: tạo ở tab "Tài khoản cán bộ" với vai trò Cán bộ tư vấn.')) : null,
       manage ? el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'isVisible', checked: d.isVisible !== false }), el('span', {}, 'Hiện trên trang Liên hệ')) : null,
     ];
     return admin.formDialog({

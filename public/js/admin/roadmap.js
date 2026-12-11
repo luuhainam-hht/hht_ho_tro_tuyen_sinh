@@ -32,14 +32,55 @@
       el('td', {}, el('textarea', { 'data-f': 'roadmapNote', rows: '2', maxlength: '300', placeholder: l.description ? l.description.slice(0, 80) : 'Ghi chú ngắn hiện trên nút', 'aria-label': `Ghi chú ${l.shortName}` }, l.roadmapNote || '')));
   }
 
+  // Bố cục đang chỉnh (kéo ô, khoảng cách) – chỉ lưu khi bấm "Lưu bố cục".
+  const LAYOUT_DEFAULT = { rowGap: 46, colGap: 26, nodeWidth: 230 };
+  let layout = null;
+  let layoutDirty = false;
+  let lastData = null;
+  const markDirty = () => {
+    layoutDirty = true;
+    const st = $('#rm-layout-state'); if (st) st.textContent = 'Có thay đổi chưa lưu';
+  };
+  function draw() {
+    const box = $('#rm-preview');
+    if (!box || !lastData) return;
+    hhtRoadmap.render(box, lastData, $('#rm-edu').value, { layout, editable: true, onChange: markDirty });
+  }
   async function preview() {
     const box = $('#rm-preview');
     if (!box) return;
-    const edu = $('#rm-edu').value; const major = $('#rm-major').value;
+    const major = $('#rm-major').value;
     try {
-      const data = await apiClient.get(`/api/handbook/roadmap${major ? `?major=${encodeURIComponent(major)}` : ''}`);
-      hhtRoadmap.render(box, data, edu);
+      lastData = await apiClient.get(`/api/handbook/roadmap${major ? `?major=${encodeURIComponent(major)}` : ''}`);
+      if (!layout) layout = { ...LAYOUT_DEFAULT, ...structuredClone(lastData.layout || {}) };
+      syncSliders();
+      draw();
     } catch (e) { box.replaceChildren(el('p', { class: 'note' }, e.message)); }
+  }
+  function syncSliders() {
+    $$('[data-layout]').forEach((i) => { const k = i.dataset.layout; i.value = String(layout[k]); const o = $(`#rm-out-${k}`); if (o) o.textContent = `${layout[k]}px`; });
+  }
+  function layoutPanel() {
+    const slider = (key, label, min, max) => el('label', {}, `${label}: `, el('output', { id: `rm-out-${key}` }, `${layout?.[key] ?? LAYOUT_DEFAULT[key]}px`),
+      el('input', { type: 'range', min: String(min), max: String(max), step: '2', value: String(layout?.[key] ?? LAYOUT_DEFAULT[key]), 'data-layout': key }));
+    const box = el('div', { class: 'rm-layout' },
+      slider('rowGap', 'Khoảng cách giữa các tầng', 16, 160),
+      slider('colGap', 'Khoảng cách ngang giữa các ô', 6, 120),
+      slider('nodeWidth', 'Độ rộng ô hệ đào tạo', 170, 340),
+      el('div', { class: 'btn-row' },
+        el('button', { type: 'button', class: 'btn btn--primary btn--sm', 'data-action': 'rm-layout-save' }, 'Lưu bố cục'),
+        el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'rm-layout-reset-edu' }, 'Trả các ô về chỗ cũ'),
+        el('button', { type: 'button', class: 'btn btn--ghost btn--sm', 'data-action': 'rm-layout-reset' }, 'Về mặc định')));
+    box.addEventListener('input', (e) => {
+      const k = e.target.dataset.layout;
+      if (!k) return;
+      layout[k] = Number(e.target.value);
+      $(`#rm-out-${k}`).textContent = `${layout[k]}px`;
+      markDirty(); draw();
+    });
+    return el('div', {}, box,
+      el('p', { class: 'hint mb-0' }, 'Kéo thả từng ô trong phần Xem trước để đổi vị trí (nhấp đúp một ô để trả về chỗ cũ). Vị trí lưu riêng cho từng trình độ (lớp 9 / lớp 12 / đã có bằng) và áp dụng cho mọi ngành; trên điện thoại ô tự xếp gọn.'),
+      el('p', { class: 'small mb-0', id: 'rm-layout-state' }, ''));
   }
 
   admin.register({
@@ -80,8 +121,9 @@
             el('label', {}, 'Trình độ ', el('select', { id: 'rm-edu', 'data-action': 'roadmap-preview' }, Object.entries({ THCS: 'Tốt nghiệp lớp 9', THPT: 'Tốt nghiệp lớp 12', HIGHER: 'Đã có bằng' }).map(([k, v]) => el('option', { value: k }, v)))),
             el('label', {}, 'Ngành ', el('select', { id: 'rm-major', 'data-action': 'roadmap-preview' }, el('option', { value: '' }, 'Lộ trình chung'),
               [...groups].map(([f, list]) => el('optgroup', { label: f }, list.map((m) => el('option', { value: m.code }, m.name))))))),
+          layoutPanel(),
           el('div', { id: 'rm-preview', class: 'roadmap-host' })));
-      $('#rm-edu').addEventListener('change', preview);
+      $('#rm-edu').addEventListener('change', draw);
       $('#rm-major').addEventListener('change', preview);
       preview();
     },
@@ -89,6 +131,21 @@
 
   actionDelegate.register({
     'roadmap-preview': () => {},
+    async 'rm-layout-save'(b) {
+      b.disabled = true;
+      try {
+        const r = await apiClient.put('/api/admin/catalog/levels/roadmap-layout', { layout });
+        layout = { ...LAYOUT_DEFAULT, ...r.layout }; layoutDirty = false;
+        $('#rm-layout-state').textContent = 'Đã lưu – trang Lộ trình và tab Lộ trình của ngành dùng bố cục này';
+        toast('Đã lưu bố cục sơ đồ', 'ok');
+      } catch (e) { toast(e.message, 'error'); } finally { b.disabled = false; }
+    },
+    'rm-layout-reset-edu'() { if (layout?.offsets) delete layout.offsets[$('#rm-edu').value]; markDirty(); draw(); },
+    async 'rm-layout-reset'() {
+      if (!(await confirmDialog('Đưa khoảng cách, độ rộng và vị trí mọi ô về mặc định? (Bấm Lưu bố cục để áp dụng.)', { okText: 'Về mặc định' }))) return;
+      layout = { ...LAYOUT_DEFAULT, offsets: {} };
+      syncSliders(); markDirty(); draw();
+    },
     async 'roadmap-save'(form) {
       let changed = 0;
       try {

@@ -1,4 +1,8 @@
 'use strict';
+const { ROLE_LABEL_VI } = require('../constants/roles');
+
+/** Vai trò được gắn vào thẻ liên hệ (người làm tuyển sinh). */
+const LINKABLE_ROLES = ['ADVISOR', 'ADMISSION_OFFICE'];
 /**
  * Thẻ cán bộ tư vấn trên trang Liên hệ: tên, chức danh, số gọi/Zalo, email, giới thiệu ngắn, ảnh chân dung.
  *
@@ -72,9 +76,17 @@ function createContactCardService({ db, broadcast = () => {} }) {
   async function listAll() {
     const [{ rows }, { rows: staff }] = await Promise.all([
       db.query(`${SELECT} ORDER BY cc.order_no, cc.id`),
-      db.query('SELECT id, full_name, username, role FROM staff WHERE is_active ORDER BY full_name'),
+      // Chỉ tài khoản làm tuyển sinh (Phòng Tuyển sinh, Cán bộ tư vấn) – cộng tài khoản đang gắn sẵn với một thẻ để không mất liên kết cũ.
+      db.query(`SELECT s.id, s.full_name, s.username, s.role, cc.id AS card_id, cc.full_name AS card_name
+                  FROM staff s LEFT JOIN contact_cards cc ON cc.staff_id = s.id
+                 WHERE s.is_active AND (s.role = ANY(?::text[]) OR cc.id IS NOT NULL)
+                 ORDER BY CASE s.role WHEN 'ADVISOR' THEN 0 WHEN 'ADMISSION_OFFICE' THEN 1 ELSE 2 END, s.full_name`, [LINKABLE_ROLES]),
     ]);
-    return { cards: rows.map(toAdmin), staff: staff.map((s) => ({ id: Number(s.id), fullName: s.full_name, username: s.username, role: s.role })) };
+    return {
+      cards: rows.map(toAdmin),
+      staff: staff.map((s) => ({ id: Number(s.id), fullName: s.full_name, username: s.username, role: s.role, roleLabel: ROLE_LABEL_VI[s.role] || s.role,
+        cardId: s.card_id ? Number(s.card_id) : null, cardName: s.card_name || null })),
+    };
   }
   async function findRow(c, id, { lock = false } = {}) {
     const { rows } = await c.query(`${SELECT} WHERE cc.id = ?${lock ? ' FOR UPDATE OF cc' : ''}`, [id]);
@@ -97,8 +109,12 @@ function createContactCardService({ db, broadcast = () => {} }) {
 
   async function assertStaffLinkable(c, staffId, exceptCardId = null) {
     if (staffId === null || staffId === undefined) return;
-    const { rows } = await c.query('SELECT id FROM staff WHERE id = ? AND is_active', [staffId]);
+    const { rows } = await c.query('SELECT id, role FROM staff WHERE id = ? AND is_active', [staffId]);
     if (!rows[0]) throw new HttpError(400, 'Tài khoản cán bộ không tồn tại hoặc đã khóa');
+    if (!LINKABLE_ROLES.includes(rows[0].role)) {
+      const { rows: same } = exceptCardId ? await c.query('SELECT 1 FROM contact_cards WHERE id = ? AND staff_id = ?', [exceptCardId, staffId]) : { rows: [] };
+      if (!same[0]) throw new HttpError(400, 'Chỉ gắn tài khoản Phòng Tuyển sinh hoặc Cán bộ tư vấn vào thẻ liên hệ');
+    }
     const { rows: taken } = await c.query('SELECT full_name FROM contact_cards WHERE staff_id = ? AND (?::bigint IS NULL OR id <> ?)', [staffId, exceptCardId, exceptCardId]);
     if (taken[0]) throw new HttpError(409, `Tài khoản này đã gắn với thẻ "${taken[0].full_name}"`);
   }

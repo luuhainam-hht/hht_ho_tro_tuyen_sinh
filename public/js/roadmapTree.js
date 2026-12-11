@@ -131,12 +131,68 @@
       const p = document.createElementNS(ns, 'path');
       p.setAttribute('d', `M${a.x},${y1} C${a.x},${mid} ${b.x},${mid} ${b.x},${y2}`);
       p.setAttribute('class', dashed ? 'rm-edge rm-edge--job' : 'rm-edge');
+      p.dataset.from = from; p.dataset.to = to;
       svg.append(p);
     }
   }
 
-  /** Vẽ vào host. data = kết quả /api/handbook/roadmap. */
-  function render(host, data, education) {
+  /**
+   * Bố cục (Phòng Tuyển sinh chỉnh ở Quản trị): { rowGap, colGap, nodeWidth, offsets: { THCS: { HE_9_PLUS: { x, y } } } }.
+   * Vị trí kéo thả chỉ áp dụng khi sơ đồ đủ rộng (≥ 640px); trên điện thoại ô tự xếp để không tràn màn hình.
+   */
+  function applyLayout(wrap, tree, layout, education) {
+    if (layout.rowGap) tree.style.setProperty('--rm-row-gap', `${layout.rowGap}px`);
+    if (layout.colGap) tree.style.setProperty('--rm-col-gap', `${layout.colGap}px`);
+    if (layout.nodeWidth) tree.style.setProperty('--rm-node-w', `${layout.nodeWidth}px`);
+    const offsets = layout.offsets?.[education] || {};
+    const wide = wrap.clientWidth >= 640;
+    tree.querySelectorAll('[data-node]').forEach((n) => {
+      const o = offsets[n.dataset.node];
+      n.style.transform = wide && o ? `translate(${o.x}px, ${o.y}px)` : '';
+    });
+  }
+
+  /** Kéo thả ô trong quản trị: cập nhật offsets[education] rồi báo onChange. Nhấp đúp một ô = trả về chỗ cũ. */
+  function enableDrag(wrap, tree, layout, education, redraw, onChange) {
+    layout.offsets = layout.offsets || {};
+    const offs = () => (layout.offsets[education] = layout.offsets[education] || {});
+    tree.classList.add('rm-tree--edit');
+    tree.querySelectorAll('[data-node]').forEach((n) => {
+      n.setAttribute('title', 'Kéo để di chuyển ô · nhấp đúp để trả về chỗ cũ');
+      n.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || wrap.clientWidth < 640) return;
+        e.preventDefault();
+        const id = n.dataset.node;
+        const start = { ...(offs()[id] || { x: 0, y: 0 }) };
+        const sx = e.clientX; const sy = e.clientY;
+        n.setPointerCapture(e.pointerId);
+        n.classList.add('is-dragging');
+        const move = (ev) => {
+          const x = Math.round((start.x + ev.clientX - sx) / 4) * 4;
+          const y = Math.round((start.y + ev.clientY - sy) / 4) * 4;
+          offs()[id] = { x: Math.max(-900, Math.min(900, x)), y: Math.max(-900, Math.min(900, y)) };
+          n.style.transform = `translate(${offs()[id].x}px, ${offs()[id].y}px)`;
+          redraw();
+        };
+        const up = () => {
+          n.removeEventListener('pointermove', move); n.removeEventListener('pointerup', up); n.removeEventListener('pointercancel', up);
+          n.classList.remove('is-dragging');
+          const o = offs()[id];
+          if (o && !o.x && !o.y) delete offs()[id];
+          onChange?.(layout);
+        };
+        n.addEventListener('pointermove', move); n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);
+      });
+      n.addEventListener('dblclick', () => { delete offs()[n.dataset.node]; n.style.transform = ''; redraw(); onChange?.(layout); });
+    });
+  }
+
+  /**
+   * Vẽ vào host. data = kết quả /api/handbook/roadmap.
+   * opts.layout: bố cục đang chỉnh (mặc định data.layout); opts.editable + opts.onChange: cho kéo thả trong quản trị.
+   */
+  function render(host, data, education, opts = {}) {
+    const layout = opts.layout || data.layout || {};
     const t = build(data, education);
     if (t.empty) {
       host.replaceChildren(el('p', { class: 'note' }, data.major ? `Ngành ${data.major.name} chưa tuyển hệ phù hợp với trình độ "${EDU[education]}". Em chọn trình độ khác hoặc xem ngành khác nhé.` : 'Chưa có hệ đào tạo phù hợp với trình độ này.'));
@@ -151,10 +207,23 @@
     const text = el('ol', { class: 'visually-hidden' }, t.rows.map((row) => el('li', {}, row.map((n) => `${n.title}${n.duration ? ` (${n.duration})` : ''}${(n.milestones || []).map((m) => `; ${m.at ? `${m.at}: ` : ''}${m.text}`).join('')}`).join(' hoặc '))));
     host.replaceChildren(el('p', { class: 'small muted rm-hint' }, `↑ Đọc từ dưới lên: điểm xuất phát${t.start !== null ? ` (khoảng ${t.start} tuổi)` : ''} → hệ đào tạo (mốc nhận bằng theo tuổi) → học tiếp → liên thông → việc làm. Tốt nghiệp hệ nào cũng có thể đi làm ngay.`), wrap, text);
     const redraw = () => draw(wrap, t.edges);
-    requestAnimationFrame(redraw);
-    if (window.ResizeObserver) { const ro = new ResizeObserver(redraw); ro.observe(wrap); }
-    else window.addEventListener('resize', redraw);
-    document.fonts?.ready?.then(redraw);
+    const relayout = () => { applyLayout(wrap, tree, layout, education); redraw(); };
+    requestAnimationFrame(relayout);
+    if (opts.editable) enableDrag(wrap, tree, layout, education, redraw, opts.onChange);
+    // Rê chuột / chạm vào một ô: tô đậm các nhánh nối với ô đó (học từ đâu lên, học tiếp đi đâu).
+    const focus = (id) => {
+      wrap.classList.toggle('rm-focus', Boolean(id));
+      wrap.querySelectorAll('.rm-edge').forEach((e) => e.classList.toggle('is-on', Boolean(id) && (e.dataset.from === id || e.dataset.to === id)));
+      wrap.querySelectorAll('[data-node]').forEach((n) => n.classList.toggle('is-on', n.dataset.node === id || [...wrap.querySelectorAll('.rm-edge.is-on')].some((e) => e.dataset.from === n.dataset.node || e.dataset.to === n.dataset.node)));
+    };
+    tree.querySelectorAll('[data-node]').forEach((n) => {
+      n.addEventListener('pointerenter', () => focus(n.dataset.node));
+      n.addEventListener('pointerleave', () => focus(null));
+    });
+    // Vẽ lại khi đổi cỡ (kể cả khi tab đang ẩn rồi mới hiện: lúc ẩn rộng 0 nên chưa vẽ được đường nối).
+    if (window.ResizeObserver) { const ro = new ResizeObserver(relayout); ro.observe(wrap); }
+    else window.addEventListener('resize', relayout);
+    document.fonts?.ready?.then(relayout);
   }
 
   window.hhtRoadmap = { render, build, EDU, yearsOf };

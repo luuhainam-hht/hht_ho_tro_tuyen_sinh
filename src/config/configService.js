@@ -141,6 +141,23 @@ const KEY_VALIDATORS = {
     let a; try { a = JSON.parse(v); } catch { throw new HttpError(400, 'Danh sách câu bị ẩn phải là mảng JSON'); }
     if (!Array.isArray(a) || a.length > 300 || !a.every((x) => typeof x === 'string' && x.length <= 200)) throw new HttpError(400, 'Danh sách câu bị ẩn phải là mảng chữ (tối đa 300 câu)');
   },
+  ROADMAP_LAYOUT: (v) => {
+    let o; try { o = JSON.parse(v); } catch { throw new HttpError(400, 'Bố cục sơ đồ phải là JSON'); }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw new HttpError(400, 'Bố cục sơ đồ phải là đối tượng JSON');
+    const num = (x, lo, hi, label) => { if (x !== undefined && !(Number.isFinite(x) && x >= lo && x <= hi)) throw new HttpError(400, `${label} từ ${lo} đến ${hi}`); };
+    num(o.rowGap, 12, 200, 'Khoảng cách tầng'); num(o.colGap, 4, 160, 'Khoảng cách ngang'); num(o.nodeWidth, 150, 380, 'Độ rộng ô');
+    const off = o.offsets || {};
+    if (typeof off !== 'object' || Array.isArray(off)) throw new HttpError(400, 'Vị trí ô không hợp lệ');
+    let n = 0;
+    for (const [edu, nodes] of Object.entries(off)) {
+      if (!['THCS', 'THPT', 'HIGHER'].includes(edu) || !nodes || typeof nodes !== 'object') throw new HttpError(400, 'Vị trí ô không hợp lệ');
+      for (const [id, p] of Object.entries(nodes)) {
+        n += 1;
+        if (n > 300 || !/^[A-Z0-9_]{1,40}$/.test(id) || !p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || Math.abs(p.x) > 900 || Math.abs(p.y) > 900) throw new HttpError(400, 'Vị trí ô không hợp lệ (kéo quá xa?)');
+      }
+    }
+    if (v.length > 20000) throw new HttpError(400, 'Bố cục sơ đồ quá lớn');
+  },
   OTP_MODE: (v) => { if (!['DEMO', 'SMS', 'ZALO', 'ZALO_SMS'].includes(v)) throw new HttpError(400, 'Cách gửi OTP chỉ nhận DEMO, SMS, ZALO hoặc ZALO_SMS'); },
   ZALO_ZNS_EXTRA_DATA: (v) => { if (v) { let o; try { o = JSON.parse(v); } catch { throw new HttpError(400, 'Tham số thêm cho mẫu Zalo phải là JSON, vd {"minutes":"{minutes}"}'); } if (!o || typeof o !== 'object' || Array.isArray(o)) throw new HttpError(400, 'Tham số thêm cho mẫu Zalo phải là đối tượng JSON'); } },
   APPOINTMENT_REMIND_CHANNEL: (v) => { if (!['ZALO', 'SMS', 'ZALO_SMS'].includes(v)) throw new HttpError(400, 'Kênh nhắc lịch chỉ nhận ZALO, SMS hoặc ZALO_SMS'); },

@@ -175,3 +175,27 @@ test('Nhập liệu AI: yêu cầu bằng lời (AI giả) -> dòng thay đổi 
   assert.deepEqual(r.fields.find((f) => f.key === 'faculty'), { key: 'faculty', label: 'Khoa', value: 'Công nghệ Cơ khí', old: 'Kỹ thuật Điện – Điện tử', guess: undefined });
   assert.equal((await major('6520263')).faculty, 'Kỹ thuật Điện – Điện tử', 'chưa bấm Nạp thì chưa đổi');
 });
+
+test('Thẻ liên hệ: chỉ gắn được tài khoản Phòng Tuyển sinh / Cán bộ tư vấn; danh sách chỉ hiện các tài khoản đó', async () => {
+  await createStaff(ctx.db, 'lanhdao2', 'LEADER');
+  const { cards, staff } = (await request(app).get('/api/admin/contact-cards').set(H.phongts).expect(200)).body;
+  assert.ok(staff.length > 0);
+  assert.ok(staff.every((s) => ['ADVISOR', 'ADMISSION_OFFICE'].includes(s.role) || s.cardId), 'không hiện Lãnh đạo/Quản trị chưa gắn thẻ');
+  assert.ok(!staff.some((s) => s.username === 'lanhdao2' || s.username === 'quantri'));
+  const leaderId = (await ctx.db.query("SELECT id FROM staff WHERE username = 'lanhdao2'")).rows[0].id;
+  const r = await request(app).put(`/api/admin/contact-cards/${cards[0].id}`).set(H.phongts).send({ staffId: Number(leaderId) }).expect(400);
+  assert.match(r.body.error, /Phòng Tuyển sinh hoặc Cán bộ tư vấn/);
+  const advisorId = (await ctx.db.query("SELECT id FROM staff WHERE username = 'covui'")).rows[0].id;
+  await request(app).put(`/api/admin/contact-cards/${cards[0].id}`).set(H.phongts).send({ staffId: Number(advisorId) }).expect(200);
+});
+
+test('Bố cục sơ đồ lộ trình: lưu khoảng cách + vị trí kéo thả, trả về trang công khai, chặn giá trị lạ', async () => {
+  const layout = { rowGap: 60, colGap: 30, nodeWidth: 250, offsets: { THCS: { HE_9_PLUS: { x: -40, y: 12 }, UNI: { x: 0, y: -20 } } } };
+  await request(app).put('/api/admin/catalog/levels/roadmap-layout').set(H.covui).send({ layout }).expect(403);
+  const saved = (await request(app).put('/api/admin/catalog/levels/roadmap-layout').set(H.phongts).send({ layout }).expect(200)).body.layout;
+  assert.deepEqual(saved, layout);
+  assert.deepEqual((await request(app).get('/api/handbook/roadmap').expect(200)).body.layout, layout);
+  await request(app).put('/api/admin/catalog/levels/roadmap-layout').set(H.phongts).send({ layout: { rowGap: 5000 } }).expect(400);
+  await request(app).put('/api/admin/catalog/levels/roadmap-layout').set(H.phongts).send({ layout: { offsets: { THCS: { 'x;drop': { x: 1, y: 1 } } } } }).expect(400);
+  await request(app).put('/api/admin/catalog/levels/roadmap-layout').set(H.phongts).send({ layout: { offsets: { THCS: { HE_9_PLUS: { x: 5000, y: 0 } } } } }).expect(400);
+});

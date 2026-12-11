@@ -946,8 +946,8 @@ td.custom-support { text-align: left; }
 .rm-lines { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .rm-edge { fill: none; stroke: #e58a98; stroke-width: 2.5; }
 .rm-edge--job { stroke: #9aa5b1; stroke-width: 1.5; stroke-dasharray: 5 5; }
-.rm-tree { position: relative; display: flex; flex-direction: column-reverse; gap: 46px; padding: 22px 16px; min-width: min(100%, 640px); }
-.rm-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 18px 26px; }
+.rm-tree { position: relative; display: flex; flex-direction: column-reverse; gap: var(--rm-row-gap, 46px); padding: 22px 16px; min-width: min(100%, 640px); }
+.rm-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 18px var(--rm-col-gap, 26px); }
 .rm-node { position: relative; z-index: 1; display: grid; gap: 4px; justify-items: center; align-content: center; text-align: center; width: 210px; padding: 12px 14px; border-radius: 12px; background: #fff; border: 2px solid #f0b3bd; box-shadow: 0 4px 12px rgba(31,41,51,.06); }
 .rm-node--root { background: var(--ink); color: #fff; border-color: var(--ink); width: 260px; }
 .rm-node--root .rm-text { color: #d7dde4; }
@@ -1125,10 +1125,19 @@ body:has(.compare-tray) .chat-launcher { bottom: 92px; }
 .btn-link:hover { text-decoration: underline; }
 .imp-rows td:nth-child(2) { min-width: 130px; }
 /* Mốc theo tuổi trong nút hệ của sơ đồ cây lộ trình */
-.rm-node--level { width: 230px; }
+.rm-node--level { width: var(--rm-node-w, 230px); }
+.rm-tree--edit .rm-node { cursor: grab; touch-action: none; user-select: none; transition: box-shadow 0.15s; }
+.rm-tree--edit .rm-node:hover { box-shadow: 0 0 0 3px rgba(200, 16, 46, 0.18); }
+.rm-tree--edit .rm-node.is-dragging { cursor: grabbing; z-index: 3; box-shadow: 0 10px 26px rgba(31, 41, 51, 0.22); }
+.rm-layout { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 16px; align-items: end; }
+.rm-layout output { font-weight: 700; color: var(--brand); }
 .rm-age { font-size: 0.78rem; font-weight: 700; color: #fff; background: var(--brand); padding: 1px 9px; border-radius: 999px; }
 .rm-node--root .rm-age { background: #fff; color: var(--ink); }
 .rm-node--uni .rm-age { background: #2c5fb3; }
 .rm-miles { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 3px; width: 100%; text-align: left; font-size: 0.8rem; }
 .rm-miles li { display: flex; gap: 6px; align-items: baseline; padding: 3px 7px; border-radius: 6px; background: #fff5f6; }
 .rm-miles b { flex: none; color: var(--brand); font-size: 0.76rem; white-space: nowrap; }
+@media (max-width: 560px) { .rm-node--level { width: 100%; } }
+.rm-focus .rm-edge { opacity: 0.25; transition: opacity 0.15s; }
+.rm-focus .rm-edge.is-on { opacity: 1; stroke-width: 3.5; stroke: var(--brand); }
+.rm-focus .rm-node:not(.is-on) { opacity: 0.55; transition: opacity 0.15s; }

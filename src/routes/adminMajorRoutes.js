@@ -419,6 +419,11 @@ module.exports = function adminMajorRoutes({ db, configService, levelService, fe
   levels.get('/', requirePermission('MAJOR_MANAGE'), ah(async (req, res) => res.json({
     levels: await levelService.listAll(), usage: await levelService.usage(), canManage: hasPermission(req.user, 'LEVEL_MANAGE'),
   })));
+  // Bố cục sơ đồ lộ trình (kéo ô, khoảng cách) – Phòng Tuyển sinh chỉnh ở tab Lộ trình học tập.
+  levels.put('/roadmap-layout', requirePermission('LEVEL_MANAGE'), ah(async (req, res) => {
+    const row = await configService.update('ROADMAP_LAYOUT', JSON.stringify(req.body?.layout ?? {}), { actorId: req.user.id, ip: req.ip, reason: 'Bố cục sơ đồ lộ trình' });
+    res.json({ layout: JSON.parse(row.value) });
+  }));
   levels.post('/', requirePermission('LEVEL_MANAGE'), ah(async (req, res) => res.status(201).json({ level: await levelService.create(req.body, { actor: req.user, ip: req.ip }) })));
   levels.put('/:code', requirePermission('LEVEL_MANAGE'), ah(async (req, res) => res.json({ level: await levelService.update(v.str(req.params, 'code', { required: true, max: 30 }), req.body, { actor: req.user, ip: req.ip }) })));
   levels.delete('/:code', requirePermission('LEVEL_MANAGE'), ah(async (req, res) => res.json(await levelService.remove(v.str(req.params, 'code', { required: true, max: 30 }), { actor: req.user, ip: req.ip }))));

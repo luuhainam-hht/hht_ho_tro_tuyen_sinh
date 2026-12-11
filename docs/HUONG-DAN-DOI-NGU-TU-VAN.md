@@ -59,6 +59,7 @@ Nếu tab báo *"Tài khoản của bạn chưa được gắn với thẻ nào"
 | Thí sinh đăng ký xét tuyển trực tuyến (chỉ họ tên, SĐT đã xác thực OTP, email, địa chỉ, 1–3 nguyện vọng – không nhận ảnh/CCCD): gọi xác nhận, đổi trạng thái, ghi chú, xuất Excel/CSV | **Đăng ký xét tuyển** (Phòng Tuyển sinh, Cán bộ tư vấn, Lãnh đạo, Quản trị). Trang công khai: `/dang-ky-xet-tuyen.html` |
 | Nhập/sửa dữ liệu hàng loạt bằng file Excel, bảng dán hoặc yêu cầu bằng lời (ngành, học phí, hỗ trợ, kinh phí nhập học, hỏi đáp): xem trước từng dòng thêm mới / cập nhật (cũ → mới) / lỗi, sửa, chọn rồi Nạp | **Nhập liệu AI** (Phòng Tuyển sinh, Quản trị). Yêu cầu bằng lời cần khóa AI |
 | Đổi mã ngành, mã nghề; hỗ trợ học phí chỉ áp dụng một số hệ (vd CĐ được giảm, Liên thông không) | **Ngành học › Sửa** |
+| Kéo thả vị trí từng ô, chỉnh khoảng cách tầng/ngang, độ rộng ô của sơ đồ lộ trình | **Lộ trình học tập** › Xem trước (kéo ô, nhấp đúp để trả về chỗ cũ) › **Lưu bố cục** |
 | Mốc nhận bằng theo tuổi trên sơ đồ cây lộ trình (vd Hệ 9+: 17 tuổi TC, 18 THPT, 19 CĐ, 20 ĐH) | **Lộ trình học tập** – cột "Các mốc" |
 | So sánh ngành (thí sinh bấm "+ So sánh" ở 2–3 ngành) | Không cần cấu hình: lấy từ dữ liệu ở **Ngành học › Sửa**. Trang công khai: `/so-sanh-nganh.html` |
 | Gửi OTP qua Zalo OA (App ID, App Secret, mẫu tin) | **Cấu hình & nhật ký › Gửi mã qua Zalo** (Quản trị hệ thống) |
