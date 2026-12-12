@@ -7,8 +7,12 @@ const { LEVELS, AUDIENCES } = require('../constants/catalog');
 
 const { sendPhoto } = require('./adminContactCardRoutes');
 
-module.exports = function handbookRoutes({ popularQuestionService = null, handbookService, contactCardService }) {
+module.exports = function handbookRoutes({ popularQuestionService = null, handbookService, contactCardService, facultyService = null }) {
   const r = express.Router();
+  if (facultyService) {
+    r.get('/faculties', ah(async (_req, res) => res.json({ items: await facultyService.publicList() })));
+    r.get('/faculties/:name', ah(async (req, res) => res.json({ faculty: await facultyService.publicProfile(v.str(req.params, 'name', { required: true, max: 100 })) })));
+  }
   r.get('/overview', ah(async (_req, res) => res.json(await handbookService.overview())));
   r.get('/majors', ah(async (req, res) => res.json({
     majors: await handbookService.listMajors({

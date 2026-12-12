@@ -102,6 +102,7 @@ function createApp(c) {
   app.use('/api/events', events.publicEventRoutes(deps));
   app.use('/api/admin/events', staff, events.adminEventRoutes(deps));
   app.use('/api/admin/prospects', staff, require('./routes/prospectRoutes')(deps));
+  app.use('/api/admin/faculties', staff, require('./routes/adminFacultyRoutes')(deps));
   app.use('/api/admin/news', staff, adminContent.adminNewsRoutes(deps));
   app.use('/api/admin/media', staff, adminContent.adminMediaRoutes(deps));
   app.use('/api/admin/site-content', staff, adminContent.adminSiteContentRoutes(deps));

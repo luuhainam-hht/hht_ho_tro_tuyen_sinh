@@ -141,7 +141,7 @@
     ['Tổng quan', ['dashboard', 'leader']],
     ['Thí sinh', ['handoff', 'registrations', 'prospects', 'appointments', 'events']],
     ['Tư vấn', ['consult', 'contact-cards']],
-    ['Nội dung tuyển sinh', ['majors', 'admission-info', 'fees', 'roadmap', 'news', 'faq', 'survey', 'recommend', 'kb']],
+    ['Nội dung tuyển sinh', ['majors', 'faculties', 'admission-info', 'fees', 'roadmap', 'news', 'faq', 'survey', 'recommend', 'kb']],
     ['Dữ liệu & hệ thống', ['import', 'archive', 'staff', 'ai', 'system', 'audit']],
   ];
   const dirty = new Set();

@@ -140,7 +140,11 @@
     $('#major-name').textContent = m.name;
     const metaAll = await hht.meta().catch(() => ({}));
     const cfg = metaAll.config || {};
-    $('#major-faculty').replaceChildren(hht.facultyLink(m.faculty, cfg, { label: `Khoa ${m.faculty}` }), m.occupation_code ? ` · Mã nghề ${m.occupation_code}` : '');
+    // Hồ sơ khoa (nếu Phòng Tuyển sinh/Khoa đã điền): tab "Về khoa", thẻ liên hệ khoa, liên kết sang trang khoa trong web tuyển sinh.
+    const fac = await apiClient.get(`/api/handbook/faculties/${encodeURIComponent(m.faculty)}`).then((r) => r.faculty).catch(() => null);
+    const facOk = Boolean(fac?.hasContent);
+    $('#major-faculty').replaceChildren(facOk ? el('a', { class: 'faculty-link', href: `/khoa.html?ten=${encodeURIComponent(m.faculty)}` }, `Khoa ${m.faculty}`)
+      : hht.facultyLink(m.faculty, cfg, { label: `Khoa ${m.faculty}` }), m.occupation_code ? ` · Mã nghề ${m.occupation_code}` : '');
     if (metaAll.levelList?.length) LEVELS = metaAll.levelList.map((l) => [l.code, l.abbr, l.shortName === l.abbr ? l.name : l.shortName]);
     if (m.cover_url) { $('#major-head').classList.add('page-head--cover'); $('#major-head').style.setProperty('--cover', `url("${m.cover_url}")`); }
 
@@ -215,6 +219,7 @@
         return el('div', {}, el('label', { class: 'inline-label' }, 'Em đang ở trình độ: ', sel), host, png,
           el('p', { class: 'small mt-s' }, el('a', { href: `/lo-trinh.html?major=${encodeURIComponent(m.code)}` }, 'Mở trang Lộ trình học tập đầy đủ →')));
       } },
+      facOk ? { id: 've-khoa', label: 'Về khoa', render: () => hht.facultyView(fac, { current: m.code }) } : null,
       hasGallery ? { id: 'hinh-anh', label: 'Hình ảnh', count: galleryItems.length, render: () => gallery(m) } : null,
       m.items?.length ? { id: 'ho-so', label: 'Hồ sơ & lịch', render: () => majorItems(m) } : null,
     ].filter(Boolean);
@@ -230,6 +235,7 @@
           hht.compare.button(m.code, m.name, { small: false }), hht.saved.button(m.code, m.name, { small: false }),
           q?.status === 'FULL' ? null : el('a', { class: 'btn btn--tag', href: `/dang-ky-xet-tuyen.html?major=${encodeURIComponent(m.code)}` }, 'Đăng ký xét tuyển'),
           q?.status === 'FULL' ? null : el('a', { class: 'btn btn--primary', href: `/dat-lich.html?major=${encodeURIComponent(m.code)}` }, 'Đặt lịch nộp hồ sơ'))),
+      facOk ? hht.facultyContact(fac) : null,
       m.related?.length ? el('div', { class: 'panel' }, el('h3', {}, 'Cùng khoa'),
         el('ul', {}, m.related.map((r) => el('li', {}, el('a', { href: `/nganh-chi-tiet.html?code=${encodeURIComponent(r.code)}` }, r.name))))) : null);
     $('#major-detail').replaceChildren(main, side);

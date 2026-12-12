@@ -1176,3 +1176,33 @@ body:has(.compare-tray) .chat-launcher { bottom: 92px; }
 .manual-row > div:first-child { flex: 1 1 320px; min-width: 0; }
 .manual-row.is-done { opacity: .6; }
 .manual-msg { margin-top: 4px; padding: 6px 10px; background: #f6f7f9; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Hồ sơ khoa (tab "Về khoa" + trang Khoa) */
+.fac-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 22px; background: var(--section); border-radius: 12px; padding: 14px 16px; margin: 6px 0 18px; }
+.fac-info dt { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--steel); }
+.fac-info dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.fac-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-bottom: 8px; }
+.fac-person { display: flex; gap: 14px; align-items: center; border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: #fff; }
+.fac-person img, .fac-person__ph { width: 76px; height: 76px; border-radius: 50%; object-fit: cover; object-position: center 20%; flex: none; background: #e4e7eb; }
+.fac-people--lead .fac-person img, .fac-people--lead .fac-person__ph { width: 96px; height: 96px; }
+.fac-person__ph { display: grid; place-items: center; font: 700 1.6rem var(--font-body); color: #fff; background: linear-gradient(135deg, #9aa5b1, #616e7c); }
+.fac-person strong { display: block; }
+.fac-person small { display: block; color: var(--steel); }
+.fac-majors { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.fac-major { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; text-decoration: none; color: var(--ink); background: #fff; }
+.fac-major strong { display: block; color: var(--brand); }
+.fac-major small { color: var(--steel); }
+.fac-major.is-on { border-color: var(--brand); background: var(--brand-soft); }
+.narrow-960 { max-width: 960px; margin-inline: auto; }
+.fac-admin { display: grid; grid-template-columns: 250px 1fr; gap: 18px; align-items: start; }
+.fac-list { display: grid; gap: 6px; position: sticky; top: 12px; }
+.fac-li { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 8px 12px; font: 500 .9rem var(--font-body); cursor: pointer; }
+.fac-li small { display: block; color: var(--steel); font-size: .74rem; }
+.fac-li.is-on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
+.fac-plist { display: grid; gap: 8px; }
+.fac-prow { display: grid; grid-template-columns: 56px 170px 180px 1fr auto; gap: 8px; align-items: center; }
+.fac-prow__img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; object-position: center 20%; font-size: 1rem; }
+.ai-fill { background: #f3f0ff; border: 1px solid #d6ccff; border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; }
+@media (max-width: 900px) { .fac-admin { grid-template-columns: 1fr; } .fac-list { position: static; grid-auto-flow: column; overflow-x: auto; } .fac-prow { grid-template-columns: 56px 1fr; } .fac-prow > .btn-row { grid-column: 1 / -1; } }
+.faculty-view h3 { margin-top: 24px; }
+.ai-fill > .btn, #fac-form > .btn { justify-self: start; width: auto; }

@@ -15,7 +15,7 @@ const auditRepository = require('../repositories/auditRepository');
 /** Bảng có lưu bản cũ -> cột khóa (đúng tham số trigger hht_keep_revision). */
 const KEY_OF = {
   majors: 'code', major_programs: 'id', admission_levels: 'code', admission_items: 'id', enrollment_fee_items: 'id', faq_entries: 'id', news_posts: 'id',
-  site_contents: 'key', contact_cards: 'id', recommend_questions: 'id', holidays: 'day', admission_events: 'id',
+  site_contents: 'key', contact_cards: 'id', recommend_questions: 'id', holidays: 'day', admission_events: 'id', faculty_profiles: 'name',
 };
 const TABLES = Object.keys(KEY_OF);
 /** Sau khi khôi phục: phát sự kiện để bộ nhớ đệm (hệ, chữ trang, câu khảo sát…) và các trang quản trị đang mở tự tải lại. */

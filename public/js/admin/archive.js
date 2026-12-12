@@ -10,7 +10,7 @@
   const TABLE_VI = {
     majors: 'Ngành học', major_programs: 'Thông tin tuyển sinh theo hệ', admission_levels: 'Hệ đào tạo', admission_items: 'Hồ sơ / hướng dẫn',
     enrollment_fee_items: 'Kinh phí nhập học', faq_entries: 'Hỏi đáp', news_posts: 'Tin tức', site_contents: 'Chữ trên trang', contact_cards: 'Thẻ cán bộ tư vấn',
-    recommend_questions: 'Câu hỏi khảo sát', holidays: 'Ngày nghỉ', admission_events: 'Sự kiện tuyển sinh',
+    recommend_questions: 'Câu hỏi khảo sát', holidays: 'Ngày nghỉ', admission_events: 'Sự kiện tuyển sinh', faculty_profiles: 'Hồ sơ khoa',
   };
   /** Tên cột -> tiếng Việt (cột không có trong bảng thì hiện nguyên tên). */
   const COL_VI = {
@@ -29,7 +29,7 @@
     starts_at: 'Bắt đầu', state_support: 'Hỗ trợ Nhà nước', status: 'Trạng thái', study_content: 'Nội dung học', summary: 'Tóm tắt', support_custom: 'Hỗ trợ (ghi riêng)',
     support_levels: 'Hệ được hỗ trợ', support_mode: 'Cách ghi hỗ trợ', text: 'Nội dung', title: 'Tiêu đề', topic: 'Chủ đề', training_forms: 'Hình thức đào tạo',
     tuition_max: 'Học phí tối đa', tuition_min: 'Học phí tối thiểu', tuition_note: 'Ghi chú học phí', tuition_per_month_max: 'Học phí/tháng cao nhất',
-    tuition_per_month_min: 'Học phí/tháng thấp nhất', university_path: 'Liên thông Đại học', value: 'Giá trị', zalo_phone: 'Số Zalo', admission_year: 'Năm tuyển sinh',
+    tuition_per_month_min: 'Học phí/tháng thấp nhất', university_path: 'Liên thông Đại học', value: 'Giá trị', zalo_phone: 'Số Zalo', admission_year: 'Năm tuyển sinh', founded: 'Ngày thành lập', website_url: 'Trang khoa', orientations: 'Định hướng phát triển', achievements: 'Thành tích', people: 'Ban chủ nhiệm, giảng viên',
   };
   const colVi = (k) => COL_VI[k] || k;
   const PURPOSE_VI = { 'mã OTP': 'Mã OTP', 'nhắc lịch': 'Nhắc lịch hẹn', OTP: 'Mã OTP' };

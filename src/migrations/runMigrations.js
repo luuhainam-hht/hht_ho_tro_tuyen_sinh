@@ -593,6 +593,40 @@ const MIGRATIONS = [
             'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD',
             'NEWS', 'SITE_CONTENT', 'MEDIA', 'REGISTRATION', 'IMPORT', 'PROSPECT', 'EVENT', 'BACKUP', 'REVISION'));`,
   },
+  {
+    // Hồ sơ khoa đào tạo: thông tin chung, ban chủ nhiệm/giảng viên (có ảnh), chức năng, định hướng, ảnh – hiện ở trang ngành (tab "Về khoa") và trang khoa.
+    id: '2026-12-12b-ho-so-khoa',
+    sql: `CREATE TABLE IF NOT EXISTS faculty_profiles (
+            name            TEXT PRIMARY KEY CHECK (char_length(name) BETWEEN 2 AND 100),
+            founded         TEXT NOT NULL DEFAULT '' CHECK (char_length(founded) <= 60),
+            location        TEXT NOT NULL DEFAULT '' CHECK (char_length(location) <= 300),
+            phone           TEXT NOT NULL DEFAULT '' CHECK (char_length(phone) <= 40),
+            email           TEXT NOT NULL DEFAULT '' CHECK (char_length(email) <= 120),
+            website_url     TEXT NOT NULL DEFAULT '' CHECK (char_length(website_url) <= 300),
+            intro           TEXT NOT NULL DEFAULT '' CHECK (char_length(intro) <= 4000),
+            orientations    JSONB NOT NULL DEFAULT '[]',
+            achievements    JSONB NOT NULL DEFAULT '[]',
+            people          JSONB NOT NULL DEFAULT '[]',
+            cover_media_id  BIGINT REFERENCES media_files (id) ON DELETE SET NULL,
+            gallery         JSONB NOT NULL DEFAULT '[]',
+            updated_by      BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          DROP TRIGGER IF EXISTS trg_rev_faculty_profiles ON faculty_profiles;
+          CREATE TRIGGER trg_rev_faculty_profiles AFTER UPDATE OR DELETE ON faculty_profiles FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('name', '');
+          ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_target_type_check;
+          ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR',
+            'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD',
+            'NEWS', 'SITE_CONTENT', 'MEDIA', 'REGISTRATION', 'IMPORT', 'PROSPECT', 'EVENT', 'BACKUP', 'REVISION', 'FACULTY'));
+          -- Khoa CNTT: theo trang giới thiệu khoa trên website trường (Phòng Tuyển sinh cung cấp); ảnh do khoa tải lên sau.
+          INSERT INTO faculty_profiles (name, founded, location, phone, email, intro, orientations, people)
+          SELECT 'Công nghệ thông tin', '25/06/2009', 'Tầng 3, nhà A, Trường Cao đẳng Công nghệ cao Hà Nội, Phường Tây Mỗ, Quận Nam Từ Liêm, TP Hà Nội',
+                 '0243 765 3893', 'cntt@hht.edu.vn',
+                 'Khoa Công nghệ thông tin thuộc Trường Cao đẳng Công nghệ cao Hà Nội là đơn vị đào tạo nguồn nhân lực CNTT chất lượng cao, tay nghề vững, hướng tới chuẩn khu vực và quốc tế.',
+                 '["Mọi nỗ lực của khoa nhằm nâng cao chất lượng đào tạo nghề.","Sinh viên sau khi tốt nghiệp có đủ kỹ năng đáp ứng tốt nhu cầu thực tế và xã hội.","Không ngừng đào tạo và tự đào tạo đội ngũ cán bộ giảng viên có trình độ và năng lực giỏi đáp ứng yêu cầu đào tạo.","Mở các nghề phù hợp với nhu cầu thực tế.","Phát triển một số nghề đạt chuẩn khu vực và quốc tế.","Tham gia và đoạt giải cao tại các hội thi tay nghề quốc gia, quốc tế.","Mở các khóa đào tạo ngắn hạn (3, 6, 12 tháng) trong lĩnh vực CNTT.","Mở các khóa học nâng cao kĩ năng nghề.","Tổ chức thi, ôn luyện cấp chứng chỉ Tin học theo chuẩn quốc tế ICDL."]'::jsonb,
+                 '[{"group":"LEADER","title":"Trưởng khoa","name":"TS Kiều Thành Chung","photoPath":"/img/team/kieu-thanh-chung.jpg"},{"group":"LEADER","title":"Phó trưởng khoa","name":"ThS Phạm Quang Hiển"}]'::jsonb
+          ON CONFLICT (name) DO NOTHING;`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {

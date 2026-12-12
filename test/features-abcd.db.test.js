@@ -335,3 +335,40 @@ test('Đợt 4: khung Tin nhắn Zalo (lưu mẫu, gửi thử), lịch sử cũ
   assert.equal(doc.tables.media_files, undefined);
   assert.ok(doc.tables.majors.length > 10);
 });
+
+test('Hồ sơ khoa: Khoa CNTT có sẵn (ban chủ nhiệm, ảnh trưởng khoa); Phòng TS sửa, thêm giảng viên; Cán bộ Khoa chỉ sửa khoa mình', async () => {
+  const pub = (await request(app).get(`/api/handbook/faculties/${encodeURIComponent('Công nghệ thông tin')}`).expect(200)).body.faculty;
+  assert.equal(pub.hasContent, true);
+  assert.equal(pub.founded, '25/06/2009');
+  const lead = pub.people.find((p) => p.title === 'Trưởng khoa');
+  assert.equal(lead.photoUrl, '/img/team/kieu-thanh-chung.jpg');
+  assert.ok(pub.majors.length >= 1 && pub.majors.every((m) => m.code && m.name));
+  await request(app).get('/api/handbook/faculties/Kh%C3%B4ng%20c%C3%B3').expect(404);
+
+  const list = (await request(app).get('/api/admin/faculties').set(H.phongts).expect(200)).body.items;
+  assert.ok(list.length >= 8);
+  const beauty = list.find((x) => x.name === 'Chăm sóc sắc đẹp');
+  assert.equal(beauty.completeness, 0);
+
+  const body = { founded: '2015', phone: '024 1234 5678', email: 'csd@hht.edu.vn', intro: 'Khoa đào tạo chăm sóc sắc đẹp.', orientations: ['Chuẩn Hàn Quốc', ''],
+    people: [{ group: 'LEADER', title: 'Trưởng khoa', name: 'ThS. Nguyễn Thị B' }, { group: 'TEACHER', title: 'Giảng viên', name: 'Cô C', photoPath: '/../etc/passwd' }] };
+  await request(app).put(`/api/admin/faculties/${encodeURIComponent('Chăm sóc sắc đẹp')}`).set(H.phongts).send({ ...body, email: 'sai' }).expect(400);
+  const saved = (await request(app).put(`/api/admin/faculties/${encodeURIComponent('Chăm sóc sắc đẹp')}`).set(H.phongts).send(body).expect(200)).body;
+  assert.deepEqual(saved.orientations, ['Chuẩn Hàn Quốc']);
+  assert.equal(saved.people[1].photoUrl, null, 'đường dẫn ảnh lạ bị bỏ');
+  assert.ok(saved.completeness > 0);
+  const p2 = (await request(app).get(`/api/handbook/faculties/${encodeURIComponent('Chăm sóc sắc đẹp')}`).expect(200)).body.faculty;
+  assert.equal(p2.hasContent, true);
+
+  // Cán bộ Khoa CNTT: chỉ thấy và sửa khoa mình
+  await createStaff(ctx.db, 'khoacntt', 'FACULTY', { faculty: 'Công nghệ thông tin' }).catch(() => {});
+  const hk = await ctx.login('khoacntt');
+  const mine = (await request(app).get('/api/admin/faculties').set(hk).expect(200)).body.items;
+  assert.deepEqual(mine.map((x) => x.name), ['Công nghệ thông tin']);
+  await request(app).put(`/api/admin/faculties/${encodeURIComponent('Chăm sóc sắc đẹp')}`).set(hk).send(body).expect(403);
+  // AI điền: chưa có khóa AI trong test -> báo rõ
+  await request(app).post('/api/admin/faculties/ai-parse').set(H.phongts).send({ text: 'KHOA CÔNG NGHỆ THÔNG TIN Thành lập ngày 25 tháng 6 năm 2009, Trưởng khoa TS Kiều Thành Chung' }).expect(409);
+  // Lịch sử thay đổi có bản cũ của hồ sơ khoa
+  const revs = (await request(app).get('/api/admin/archive/revisions?table=faculty_profiles').set(H.phongts).expect(200)).body.items;
+  assert.ok(Array.isArray(revs));
+});

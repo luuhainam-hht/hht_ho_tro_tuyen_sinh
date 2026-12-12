@@ -131,9 +131,10 @@ function createSeoService({ db, env, configService, logger = console }) {
 
   async function sitemap(req) {
     const base = baseUrl(req);
-    const [majors, posts] = await Promise.all([
+    const [majors, posts, facs] = await Promise.all([
       cached('sitemap:majors', async () => (await db.query(`SELECT code, updated_at FROM majors WHERE is_active${year() ? ' AND admission_year = ?' : ''} ORDER BY code`, year() ? [year()] : [])).rows),
       cached('sitemap:news', async () => (await db.query(`SELECT slug, COALESCE(updated_at, published_at) AS at FROM news_posts WHERE status = 'PUBLISHED' ORDER BY published_at DESC LIMIT 1000`)).rows),
+      cached('sitemap:faculties', async () => (await db.query(`SELECT name, updated_at FROM faculty_profiles WHERE intro <> '' OR jsonb_array_length(people) > 0`)).rows),
     ]);
     const day = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
     const url = (loc, freq, prio, mod) => `  <url><loc>${xmlEsc(loc)}</loc>${mod ? `<lastmod>${mod}</lastmod>` : ''}<changefreq>${freq}</changefreq><priority>${prio}</priority></url>`;
@@ -142,6 +143,7 @@ function createSeoService({ db, env, configService, logger = console }) {
       '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
       ...STATIC_PAGES.map(([p, f, pr]) => url(`${base}${p}`, f, pr)),
       ...(majors || []).map((m) => url(`${base}/nganh-chi-tiet.html?code=${encodeURIComponent(m.code)}`, 'weekly', '0.8', day(m.updated_at))),
+      ...(facs || []).map((f) => url(`${base}/khoa.html?ten=${encodeURIComponent(f.name)}`, 'monthly', '0.6', day(f.updated_at))),
       ...(posts || []).map((n) => url(`${base}/tin-tuc-chi-tiet.html?slug=${encodeURIComponent(n.slug)}`, 'monthly', '0.6', day(n.at))),
       '</urlset>',
     ].join('\n');

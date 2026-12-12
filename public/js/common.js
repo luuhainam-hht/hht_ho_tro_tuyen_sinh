@@ -472,6 +472,56 @@
     return Number.isFinite(n) && n >= 0 && n <= 10 ? Math.round(n * 100) / 100 : NaN;
   }
 
+
+  /**
+   * Khối giới thiệu khoa (tab "Về khoa" trên trang ngành và trang Khoa): thông tin chung, ban chủ nhiệm + giảng viên có ảnh,
+   * vị trí chức năng, các nghề đào tạo (từ danh sách ngành), định hướng, thành tích, ảnh. current = mã ngành đang xem.
+   */
+  function facultyView(f, { current = null, heading = true } = {}) {
+    const info = [['Thành lập', f.founded], ['Địa điểm', f.location], ['Điện thoại', f.phone && el('a', { href: `tel:${f.phone.replace(/[^\d+]/g, '')}` }, f.phone)],
+      ['Email', f.email && el('a', { href: `mailto:${f.email}` }, f.email)]].filter(([, v]) => v);
+    const people = (g) => (f.people || []).filter((p) => p.group === g);
+    const card = (p) => el('div', { class: 'fac-person' },
+      p.photoUrl ? el('img', { src: p.photoUrl, alt: `Ảnh ${p.name}`, loading: 'lazy', decoding: 'async' }) : el('span', { class: 'fac-person__ph', 'aria-hidden': 'true' }, (p.name.split(' ').pop() || '?')[0]),
+      el('div', {}, el('strong', {}, p.name), p.title ? el('small', {}, p.title) : null, p.note ? el('small', { class: 'muted' }, p.note) : null));
+    const photos = [...(f.coverUrl ? [{ url: f.coverUrl, caption: `Khoa ${f.name}` }] : []), ...(f.gallery || []).filter((g) => g.url !== f.coverUrl)];
+    const open = (i) => {
+      const img = el('img', { alt: '' }); const cap = el('p', { class: 'small mb-0' });
+      const show = () => { img.src = photos[i].url; img.alt = photos[i].caption || ''; cap.textContent = `${photos[i].caption || ''} (${i + 1}/${photos.length})`; };
+      const dlg = el('dialog', { class: 'lightbox' }, img, cap, el('div', { class: 'btn-row' },
+        el('button', { class: 'btn btn--sm', type: 'button', onclick: () => { i = (i - 1 + photos.length) % photos.length; show(); } }, '‹ Trước'),
+        el('button', { class: 'btn btn--sm', type: 'button', onclick: () => { i = (i + 1) % photos.length; show(); } }, 'Sau ›'),
+        el('button', { class: 'btn btn--sm btn--primary', type: 'button', onclick: () => dlg.close() }, 'Đóng')));
+      dlg.addEventListener('close', () => dlg.remove());
+      document.body.append(dlg); show(); dlg.showModal();
+    };
+    return el('div', { class: 'faculty-view' },
+      heading ? el('h2', {}, `Khoa ${f.name}`) : null,
+      info.length ? el('dl', { class: 'fac-info' }, info.map(([k, v]) => el('div', {}, el('dt', {}, k), el('dd', {}, v)))) : null,
+      people('LEADER').length ? [el('h3', {}, 'Ban chủ nhiệm khoa'), el('div', { class: 'fac-people fac-people--lead' }, people('LEADER').map(card))] : null,
+      f.intro ? [el('h3', {}, 'Vị trí, chức năng'), el('p', { class: 'pre-line' }, f.intro)] : null,
+      (f.majors || []).length ? [el('h3', {}, 'Các nghề đào tạo của khoa'), el('div', { class: 'fac-majors' }, f.majors.map((m) => el('a', {
+        class: `fac-major${m.code === current ? ' is-on' : ''}`, href: `/nganh-chi-tiet.html?code=${encodeURIComponent(m.code)}`, 'aria-current': m.code === current ? 'page' : null },
+      el('strong', {}, m.name), el('small', {}, `${(m.levels || []).map((l) => LEVEL_SHORT[l] || l).join(' · ')}${m.code === current ? ' — đang xem' : ''}`))))] : null,
+      (f.orientations || []).length ? [el('h3', {}, 'Định hướng phát triển'), el('ul', { class: 'check-list' }, f.orientations.map((x) => el('li', {}, x)))] : null,
+      (f.achievements || []).length ? [el('h3', {}, 'Thành tích nổi bật'), el('ul', {}, f.achievements.map((x) => el('li', {}, x)))] : null,
+      people('TEACHER').length ? [el('h3', {}, 'Giảng viên'), el('div', { class: 'fac-people' }, people('TEACHER').map(card))] : null,
+      photos.length ? [el('h3', {}, 'Hình ảnh của khoa'), el('div', { class: 'gallery' }, photos.map((g, i) => {
+        const b = el('button', { type: 'button', class: 'gallery-item' }, el('img', { src: g.url, alt: g.caption || `Ảnh Khoa ${f.name}`, loading: 'lazy', decoding: 'async' }), g.caption ? el('span', {}, g.caption) : null);
+        b.addEventListener('click', () => open(i));
+        return b;
+      }))] : null,
+      f.websiteUrl ? el('p', { class: 'small mt-m' }, el('a', { href: f.websiteUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Trang khoa trên website trường ↗')) : null);
+  }
+  /** Thẻ liên hệ khoa (cột phải trang ngành). */
+  function facultyContact(f) {
+    if (!f.phone && !f.email && !f.location) return null;
+    return el('div', { class: 'panel' }, el('h3', {}, `Liên hệ Khoa ${f.name}`),
+      el('p', { class: 'small' }, f.phone ? ['📞 ', el('a', { href: `tel:${f.phone.replace(/[^\d+]/g, '')}` }, f.phone), el('br')] : null,
+        f.email ? ['✉️ ', el('a', { href: `mailto:${f.email}` }, f.email), el('br')] : null, f.location ? `📍 ${f.location}` : null),
+      el('a', { class: 'btn btn--sm', href: `/khoa.html?ten=${encodeURIComponent(f.name)}` }, 'Xem trang khoa'));
+  }
+
   // Script nằm cuối <body> nên khung đầu trang đã có trong DOM: vẽ ngay, không đợi DOMContentLoaded,
   // để trình duyệt không kịp vẽ trang thiếu đầu trang rồi đẩy nội dung xuống (giật trang – CLS).
   function mountLayout() { renderHeader(); applyContent(); renderFooter(); mountChatLauncher(); compare.tray(); }
@@ -481,5 +531,5 @@
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
 
-  Object.assign(window, { $, $$, el, toast, confirmDialog, openChat, hht: { LEVEL_SHORT, fmtDate, weekday, money, params, meta, resetMeta, facultyLink, feeBox, content, contentLines, applyContent, tabsView, richText, compare, saved, otpChannel, scoreField, readScore } });
+  Object.assign(window, { $, $$, el, toast, confirmDialog, openChat, hht: { LEVEL_SHORT, fmtDate, weekday, money, params, meta, resetMeta, facultyLink, feeBox, content, contentLines, applyContent, tabsView, richText, compare, saved, otpChannel, facultyView, facultyContact, scoreField, readScore } });
 })();
