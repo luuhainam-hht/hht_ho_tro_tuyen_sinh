@@ -7,8 +7,9 @@
   'use strict';
   const KPI = [
     ['sessions', 'Lượt trò chuyện với trợ lý'], ['questions', 'Câu hỏi của thí sinh'], ['surveys', 'Lượt khảo sát gợi ý ngành'],
-    ['consults', 'Yêu cầu tư vấn với cán bộ'], ['booked', 'Lịch hẹn mới'], ['attended', 'Đã đến nộp hồ sơ'], ['noShow', 'Vắng hẹn'],
+    ['consults', 'Yêu cầu tư vấn với cán bộ'], ['registered', 'Đăng ký xét tuyển'], ['booked', 'Lịch hẹn mới'], ['attended', 'Đã đến nộp hồ sơ'], ['noShow', 'Vắng hẹn'],
   ];
+  const SOURCE = { direct: 'Vào thẳng / không rõ', facebook: 'Facebook', google: 'Google', zalo: 'Zalo', tiktok: 'TikTok', youtube: 'YouTube', 'hht.edu.vn': 'Website Trường' };
   const fmt = (n) => (n ?? 0).toLocaleString('vi-VN');
   const d = (iso) => iso.split('-').reverse().join('/');
 
@@ -37,7 +38,9 @@
           el('label', {}, 'Đến ngày', el('input', { type: 'date', name: 'to', value: r.range.to })),
           el('button', { class: 'btn btn--sm', type: 'submit' }, 'Xem'),
           [['7', '7 ngày'], ['30', '30 ngày'], ['90', 'Quý']].map(([n, label]) => el('button', { class: 'btn btn--sm btn--ghost', type: 'button', 'data-action': 'leader-quick', 'data-days': n }, label)),
-          el('button', { class: 'btn btn--sm btn--tag', type: 'button', 'data-action': 'print' }, 'In báo cáo / lưu PDF')),
+          el('button', { class: 'btn btn--sm btn--tag', type: 'button', 'data-action': 'print' }, 'In báo cáo / lưu PDF'),
+          el('button', { class: 'btn btn--sm', type: 'button', 'data-action': 'leader-weekly' }, 'Báo cáo tuần (Telegram)')),
+        el('div', { id: 'leader-weekly' }),
         el('p', { class: 'small muted' }, `Kỳ báo cáo ${d(r.range.from)} – ${d(r.range.to)} (${r.range.days} ngày), so với kỳ trước ${d(r.previous.from)} – ${d(r.previous.to)}.`),
         el('div', { class: 'kpis' }, KPI.map(([k, label]) => el('div', { class: 'kpi' }, el('span', {}, label), el('strong', {}, fmt(r.kpis[k].value)), delta(r.kpis[k])))),
         r.handoff.overdue || r.handoff.unassigned ? el('p', { class: 'note mt-m' }, el('strong', {}, 'Cần chỉ đạo: '),
@@ -57,6 +60,16 @@
             })) : null,
             el('p', { class: 'tiny muted' }, 'Mỗi cột = lịch hẹn + yêu cầu tư vấn + khảo sát trong ngày (rê chuột để xem chi tiết).'),
             r.consultChannels.length ? el('p', { class: 'small' }, 'Nguồn yêu cầu tư vấn: ', r.consultChannels.map((c) => `${{ CHAT: 'từ trợ lý', CONTACT: 'trang Liên hệ', RECOMMEND: 'khảo sát' }[c.channel] || c.channel} ${c.n}`).join(' · ')) : null)),
+        el('section', { class: 'panel mt-m' }, el('h3', {}, 'Thí sinh đến từ đâu (nguồn truy cập)'),
+          (() => {
+            const src = r.sources || []; const max = Math.max(1, ...src.map((x) => x.total));
+            return src.length ? admin.table(['Nguồn', 'Đăng ký xét tuyển', 'Đặt lịch', 'Hỏi cán bộ', 'Tổng', ''], src.map((x) => {
+              const bar = el('span', {}); bar.style.width = `${(x.total / max) * 100}%`;
+              return el('tr', {}, el('td', {}, el('strong', {}, SOURCE[x.source] || x.source)), el('td', {}, fmt(x.registrations)), el('td', {}, fmt(x.appointments)),
+                el('td', {}, fmt(x.consults)), el('td', {}, el('strong', {}, fmt(x.total))), el('td', { class: 'w-40' }, el('div', { class: 'load-bar' }, el('span', { class: 'load-track' }, bar))));
+            })) : el('p', { class: 'small muted' }, 'Chưa có dữ liệu nguồn trong kỳ.');
+          })(),
+          el('p', { class: 'tiny muted mt-s' }, 'Nguồn lấy từ đường dẫn thí sinh bấm vào lần đầu (Facebook, Zalo, Google…), giữ 30 ngày. Gắn ?utm_source=facebook vào đường dẫn đăng quảng cáo để đếm chính xác.')),
         el('section', { class: 'panel mt-m' }, el('h3', {}, 'Hồ sơ theo khoa so với chỉ tiêu (cả năm tuyển sinh)'),
           admin.table(['Khoa', 'Số ngành', 'Chỉ tiêu', 'Đã đặt lịch', 'Đã nộp', 'Đạt chỉ tiêu'], r.faculties.map((f) => el('tr', {},
             el('td', {}, el('strong', {}, f.faculty)), el('td', {}, String(f.majors)), el('td', {}, fmt(f.quota)), el('td', {}, fmt(f.booked)), el('td', {}, fmt(f.attended)), el('td', {}, fillCell(f.fill)))))),
@@ -78,6 +91,21 @@
   });
 
   actionDelegate.register({
+    async 'leader-weekly'() {
+      const box = $('#leader-weekly');
+      try {
+        const w = await apiClient.get('/api/admin/reports/weekly');
+        box.replaceChildren(el('section', { class: 'panel mt-m' }, el('h3', {}, 'Báo cáo tuần (tự gửi sáng thứ Hai)'),
+          el('pre', { class: 'chunk' }, w.text),
+          w.channels.length ? el('button', { class: 'btn btn--sm btn--primary', 'data-action': 'leader-weekly-send' }, 'Gửi ngay qua Telegram')
+            : el('p', { class: 'small muted' }, 'Chưa cấu hình kênh Telegram (ALERT_TELEGRAM_BOT_TOKEN, ALERT_TELEGRAM_CHAT_ID) nên chưa gửi tự động được.'),
+          el('p', { class: 'tiny muted' }, 'Bật/tắt ở Cấu hình › Báo cáo tuần qua Telegram.')));
+      } catch (e) { toast(e.message, 'error'); }
+    },
+    async 'leader-weekly-send'(b) {
+      b.disabled = true;
+      try { await apiClient.post('/api/admin/reports/weekly/send', {}); toast('Đã gửi báo cáo tuần', 'ok'); } catch (e) { toast(e.message, 'error'); } finally { b.disabled = false; }
+    },
     'leader-range'(f) { const root = $('#tab'); root.dataset.lFrom = f.from.value; root.dataset.lTo = f.to.value; admin.reload(); },
     'leader-quick'(b) {
       const root = $('#tab');

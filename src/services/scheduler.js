@@ -16,7 +16,9 @@ const DAILY_JOBS = [
   ['APPOINTMENT_NO_SHOW', 0],     // chạy sau nửa đêm: đánh dấu lịch của ngày hôm trước
   ['CLASSIFY_MESSAGES', 1],
   ['PURGE_OLD_DATA', 2],
+  ['BACKUP_DATA', 2],             // sao lưu toàn bộ dữ liệu, gửi file mã hóa qua Telegram
   ['VERIFY_AUDIT', 3],            // kiểm tra nhật ký thao tác không bị sửa/xóa
+  ['WEEKLY_REPORT', 7],           // chỉ gửi vào thứ Hai (việc tự bỏ qua ngày khác)
 ];
 
 function createScheduler({ db, tasks = {}, logger = console }) {

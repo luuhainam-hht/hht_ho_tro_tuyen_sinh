@@ -26,13 +26,13 @@ const vnDate = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().joi
 
 const COLUMNS = [
   ['STT', 6], ['Mã hẹn', 15], ['Ngày hẹn', 12], ['Giờ hẹn', 13], ['Trạng thái', 14], ['Họ tên', 24], ['Số điện thoại', 14], ['SĐT đã xác thực', 10],
-  ['Email', 28], ['Địa chỉ thường trú', 36], ['Đối tượng', 26], ['Ngành đăng ký', 30], ['Giấy tờ bắt buộc còn thiếu', 36], ['Số lần đổi lịch', 9],
+  ['Email', 28], ['Địa chỉ thường trú', 36], ['Điểm học tập', 10], ['Đối tượng', 26], ['Ngành đăng ký', 30], ['Giấy tờ bắt buộc còn thiếu', 36], ['Số lần đổi lịch', 9],
   ['Đặt lúc', 18], ['Check-in lúc', 18], ['Nhận hồ sơ lúc', 18], ['Hủy lúc', 18],
 ];
 function rowOf(a, i) {
   return [
     i + 1, a.code, vnDate(a.slot_date), `${a.start_time}–${a.end_time}`, STATUS_VI[a.status] || a.status, a.contact_name || '', a.contact_phone || '',
-    a.phone_verified ? 'Có' : '', a.contact_email || '', a.contact_address || '', AUDIENCES[a.audience] || a.audience, a.major_name || '',
+    a.phone_verified ? 'Có' : '', a.contact_email || '', a.contact_address || '', a.academic_score === null || a.academic_score === undefined ? '' : Number(a.academic_score), AUDIENCES[a.audience] || a.audience, a.major_name || '',
     (a.checklist_snapshot?.missingMandatory || []).map((m) => m.title).join('; '), a.reschedule_count,
     vnDateTime(a.created_at), vnDateTime(a.checked_in_at), vnDateTime(a.completed_at), vnDateTime(a.cancelled_at),
   ];

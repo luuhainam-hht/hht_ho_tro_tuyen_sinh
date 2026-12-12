@@ -530,6 +530,69 @@ const MIGRATIONS = [
           UPDATE admission_levels SET roadmap_steps = '[{"years":3,"text":"Nhận bằng Cao đẳng chính quy"}]'::jsonb WHERE code = 'CAO_DANG' AND roadmap_steps = '[]'::jsonb;
           UPDATE admission_levels SET roadmap_steps = '[{"years":1,"text":"Nhận bằng Cao đẳng"}]'::jsonb WHERE code = 'CAO_DANG_LIEN_THONG' AND roadmap_steps = '[]'::jsonb;`,
   },
+  {
+    // Điểm học tập (không bắt buộc) để đánh giá thí sinh tiềm năng; thí sinh tiềm năng (CRM); Ngày hội tư vấn / tham quan Trường.
+    id: '2026-12-12-tiem-nang-su-kien',
+    sql: `ALTER TABLE appointments ADD COLUMN IF NOT EXISTS academic_score NUMERIC(4,2);
+          ALTER TABLE online_registrations ADD COLUMN IF NOT EXISTS academic_score NUMERIC(4,2);
+          ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_academic_score_check;
+          ALTER TABLE appointments ADD CONSTRAINT appointments_academic_score_check CHECK (academic_score IS NULL OR academic_score BETWEEN 0 AND 10);
+          ALTER TABLE online_registrations DROP CONSTRAINT IF EXISTS online_registrations_academic_score_check;
+          ALTER TABLE online_registrations ADD CONSTRAINT online_registrations_academic_score_check CHECK (academic_score IS NULL OR academic_score BETWEEN 0 AND 10);
+
+          CREATE TABLE IF NOT EXISTS prospects (
+            phone            TEXT PRIMARY KEY,
+            stage            TEXT NOT NULL DEFAULT 'NEW' CHECK (stage IN ('NEW', 'CONTACTED', 'INTERESTED', 'REGISTERED', 'ENROLLED', 'LOST')),
+            note             TEXT NOT NULL DEFAULT '' CHECK (char_length(note) <= 2000),
+            assigned_to      BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            last_contact_at  TIMESTAMPTZ,
+            updated_by       BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_prospects_stage ON prospects (stage);
+          ALTER TABLE jobs DROP CONSTRAINT IF EXISTS jobs_type_check;
+          ALTER TABLE jobs ADD CONSTRAINT jobs_type_check CHECK (type IN ('INGEST_DOCUMENT', 'REEMBED_ALL', 'CLASSIFY_MESSAGES',
+            'PURGE_OLD_DATA', 'GENERATE_SLOTS', 'APPOINTMENT_NO_SHOW', 'VERIFY_AUDIT', 'BACKUP_DATA', 'WEEKLY_REPORT'));
+
+          CREATE TABLE IF NOT EXISTS admission_events (
+            id           BIGSERIAL PRIMARY KEY,
+            title        TEXT NOT NULL CHECK (char_length(title) BETWEEN 3 AND 200),
+            kind         TEXT NOT NULL DEFAULT 'OPEN_DAY' CHECK (kind IN ('OPEN_DAY', 'CAMPUS_TOUR', 'ONLINE', 'OTHER')),
+            description  TEXT NOT NULL DEFAULT '' CHECK (char_length(description) <= 4000),
+            location     TEXT NOT NULL DEFAULT '' CHECK (char_length(location) <= 300),
+            starts_at    TIMESTAMPTZ NOT NULL,
+            ends_at      TIMESTAMPTZ,
+            capacity     INT CHECK (capacity IS NULL OR capacity > 0),
+            status       TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PUBLISHED', 'CLOSED', 'CANCELLED')),
+            created_by   BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE INDEX IF NOT EXISTS idx_admission_events_time ON admission_events (status, starts_at);
+          CREATE TABLE IF NOT EXISTS event_registrations (
+            id           BIGSERIAL PRIMARY KEY,
+            event_id     BIGINT NOT NULL REFERENCES admission_events (id) ON DELETE CASCADE,
+            full_name    TEXT CHECK (full_name IS NULL OR char_length(full_name) BETWEEN 1 AND 100),
+            phone        TEXT,
+            email        TEXT,
+            guests       INT NOT NULL DEFAULT 1 CHECK (guests BETWEEN 1 AND 5),
+            status       TEXT NOT NULL DEFAULT 'REGISTERED' CHECK (status IN ('REGISTERED', 'ATTENDED', 'CANCELLED')),
+            consent      BOOLEAN NOT NULL DEFAULT TRUE,
+            reminded_at  TIMESTAMPTZ,
+            source       TEXT,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            UNIQUE (event_id, phone)
+          );
+          CREATE INDEX IF NOT EXISTS idx_event_registrations_event ON event_registrations (event_id, status);
+          DROP TRIGGER IF EXISTS trg_rev_admission_events ON admission_events;
+          CREATE TRIGGER trg_rev_admission_events AFTER UPDATE OR DELETE ON admission_events FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('id', '');
+
+          ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_target_type_check;
+          ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR',
+            'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD',
+            'NEWS', 'SITE_CONTENT', 'MEDIA', 'REGISTRATION', 'IMPORT', 'PROSPECT', 'EVENT', 'BACKUP', 'REVISION'));`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {

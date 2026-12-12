@@ -225,7 +225,7 @@ function createAnalyticsService({ db, configService, llm = null, logger = consol
     async function kpis(f, t) {
       const p = [f, t];
       const q = (sql) => db.query(sql, p).then((r) => r.rows[0].n).catch(() => 0);
-      const [sessions, questions, surveys, consults, booked, attended, noShow] = await Promise.all([
+      const [sessions, questions, surveys, consults, booked, attended, noShow, registered] = await Promise.all([
         q(`SELECT COUNT(*)::int AS n FROM chat_sessions WHERE ${day('started_at')}`),
         q(`SELECT COUNT(*)::int AS n FROM chat_messages WHERE role = 'USER' AND ${day('created_at')}`),
         q(`SELECT COUNT(*)::int AS n FROM recommendation_sessions WHERE ${day('created_at')}`),
@@ -233,11 +233,12 @@ function createAnalyticsService({ db, configService, llm = null, logger = consol
         q(`SELECT COUNT(*)::int AS n FROM appointments WHERE ${day('created_at')}`),
         q(`SELECT COUNT(*)::int AS n FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id WHERE a.status IN ('CHECKED_IN', 'COMPLETED') AND s.slot_date BETWEEN ?::date AND ?::date`),
         q(`SELECT COUNT(*)::int AS n FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id WHERE a.status = 'NO_SHOW' AND s.slot_date BETWEEN ?::date AND ?::date`),
+        q(`SELECT COUNT(*)::int AS n FROM online_registrations WHERE ${day('created_at')}`),
       ]);
-      return { sessions, questions, surveys, consults, booked, attended, noShow };
+      return { sessions, questions, surveys, consults, booked, attended, noShow, registered };
     }
     const year = configService.get('CURRENT_ADMISSION_YEAR');
-    const [cur, prev, byMajor, advisors, handoff, news, daily, channels] = await Promise.all([
+    const [cur, prev, byMajor, advisors, handoff, news, daily, channels, sources] = await Promise.all([
       kpis(from, to), kpis(prevFrom, prevTo),
       db.query(`SELECT m.code, m.name, m.faculty,
                        COALESCE(m.quota_limit, (SELECT SUM(COALESCE(p.quota_cs1,0) + COALESCE(p.quota_cs2,0) + COALESCE(p.quota_cs3,0)) FROM major_programs p WHERE p.major_code = m.code), 0)::int AS quota,
@@ -264,6 +265,16 @@ function createAnalyticsService({ db, configService, llm = null, logger = consol
                        (SELECT COUNT(*)::int FROM recommendation_sessions r WHERE (r.created_at AT TIME ZONE ${TZ})::date = d::date) AS surveys
                   FROM generate_series(?::date, ?::date, interval '1 day') d`, [from, to]),
       db.query(`SELECT channel, COUNT(*)::int AS n FROM handoff_requests WHERE ${day('created_at')} GROUP BY 1`, [from, to]).catch(() => ({ rows: [] })),
+      // Nguồn thí sinh (Facebook, Google, Zalo…): đếm theo từng loại hành động trong kỳ.
+      db.query(`SELECT COALESCE(NULLIF(src, ''), 'direct') AS source,
+                       COUNT(*) FILTER (WHERE kind = 'REG')::int AS registrations,
+                       COUNT(*) FILTER (WHERE kind = 'APPT')::int AS appointments,
+                       COUNT(*) FILTER (WHERE kind = 'HANDOFF')::int AS consults,
+                       COUNT(*)::int AS total
+                  FROM (SELECT source AS src, 'REG' AS kind, created_at FROM online_registrations
+                        UNION ALL SELECT source, 'APPT', created_at FROM appointments
+                        UNION ALL SELECT source, 'HANDOFF', created_at FROM handoff_requests) x
+                 WHERE ${day('created_at')} GROUP BY 1 ORDER BY total DESC`, [from, to]).catch(() => ({ rows: [] })),
     ]);
     const change = (a, b) => (b ? Math.round(((a - b) / b) * 1000) / 10 : (a ? null : 0));
     const facMap = new Map();
@@ -279,13 +290,14 @@ function createAnalyticsService({ db, configService, llm = null, logger = consol
         { key: 'sessions', label: 'Lượt trò chuyện với trợ lý', n: cur.sessions },
         { key: 'surveys', label: 'Làm khảo sát gợi ý ngành', n: cur.surveys },
         { key: 'consults', label: 'Đăng ký tư vấn / gửi câu hỏi cho cán bộ', n: cur.consults },
+        { key: 'registered', label: 'Đăng ký xét tuyển trực tuyến', n: cur.registered },
         { key: 'booked', label: 'Đặt lịch nộp hồ sơ', n: cur.booked },
         { key: 'attended', label: 'Đến nộp hồ sơ', n: cur.attended },
       ],
       majors: byMajor.rows.map((m) => ({ ...m, fill: m.quota ? Math.round((m.booked_total / m.quota) * 1000) / 10 : null })),
       faculties: [...facMap.values()].map((f) => ({ ...f, fill: f.quota ? Math.round((f.booked / f.quota) * 1000) / 10 : null })).sort((a, b) => b.booked - a.booked),
       advisors: advisors.rows.map((a) => ({ id: Number(a.id), name: a.full_name, capacity: a.consult_capacity, levels: a.consult_levels, open: a.open, received: a.received, answered: a.answered, avgHours: a.avg_hours })),
-      handoff: handoff.rows[0], topNews: news.rows, daily: daily.rows, consultChannels: channels.rows,
+      handoff: handoff.rows[0], topNews: news.rows, daily: daily.rows, consultChannels: channels.rows, sources: sources.rows,
     };
   }
 

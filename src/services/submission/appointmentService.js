@@ -116,7 +116,7 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
     const { source } = requestContext.current();
     assertEnabled();
     const {
-      audience, majorCode = null, slotId, confirmedDocCodes = [], contactName = null, contactPhone = null, contactEmail = null, contactAddress = null,
+      audience, majorCode = null, slotId, confirmedDocCodes = [], contactName = null, contactPhone = null, contactEmail = null, contactAddress = null, academicScore = null,
       consent = false, visitorHash, otpToken = null,
     } = input;
     // Liên hệ bắt buộc: họ tên, SĐT (xác thực OTP); email chỉ bắt buộc khi bật APPOINTMENT_REQUIRE_EMAIL; địa chỉ không bắt buộc.
@@ -160,7 +160,7 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
           row = await appointmentRepository.insert(c, {
             source,
             id: uuid(), code: appointmentCode.generate(), slotId, audience, majorCode, checklistSnapshot: check.snapshot,
-            contactName, contactPhone, contactEmail, contactAddress, phoneVerified, consent: Boolean(consent && (contactPhone || contactEmail)), visitorHash,
+            contactName, contactPhone, contactEmail, contactAddress, academicScore: academicScore === null ? null : Math.round(academicScore * 100) / 100, phoneVerified, consent: Boolean(consent && (contactPhone || contactEmail)), visitorHash,
           });
         } catch (err) {
           await c.query('ROLLBACK TO SAVEPOINT appt_code');
@@ -202,7 +202,7 @@ function createAppointmentService({ db, configService, broadcast, quotaService =
         kind: h.from_status === 'BOOKED' && h.to_status === 'BOOKED' ? 'RESCHEDULED' : h.to_status,
       })),
     };
-    if (includeContact) Object.assign(out, { contactName: a.contact_name, contactPhone: a.contact_phone, contactEmail: a.contact_email, contactAddress: a.contact_address, phoneVerified: a.phone_verified });
+    if (includeContact) Object.assign(out, { contactName: a.contact_name, contactPhone: a.contact_phone, contactEmail: a.contact_email, contactAddress: a.contact_address, academicScore: a.academic_score === null || a.academic_score === undefined ? null : Number(a.academic_score), phoneVerified: a.phone_verified });
     return out;
   }
 

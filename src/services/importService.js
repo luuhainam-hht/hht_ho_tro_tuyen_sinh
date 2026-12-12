@@ -13,8 +13,11 @@ const { HttpError } = require('../utils/httpError');
 const auditRepository = require('../repositories/auditRepository');
 const majorRepository = require('../repositories/majorRepository');
 const majorProgramRepository = require('../repositories/majorProgramRepository');
-const { LEVEL_LIST, TOPICS } = require('../constants/catalog');
+const { LEVEL_LIST, TOPICS, AUDIENCES, COPY_TYPES } = require('../constants/catalog');
+const admissionItemRepository = require('../repositories/admissionItemRepository');
 const { KINDS: FEE_KINDS } = require('./feeService');
+const mammoth = require('mammoth');
+const pdfParse = require('pdf-parse/lib/pdf-parse.js');
 
 const MAX_ROWS = 2000;
 const MAX_COLS = 40;
@@ -149,6 +152,43 @@ const KINDS = {
     },
     required: ['question'],
   },
+  SCHEDULE: {
+    label: 'Lịch tuyển sinh (đợt nhận hồ sơ, mốc thời gian)', perm: 'ADMISSION_INFO',
+    fields: {
+      title: ['Tên đợt / mốc', ['dot', 'ten dot', 'moc', 'noi dung', 'dot tuyen sinh', 'cong viec', 'hoat dong', 'ten']],
+      dateFrom: ['Từ ngày', ['tu ngay', 'bat dau', 'ngay bat dau', 'tu', 'thoi gian bat dau']],
+      dateTo: ['Đến ngày', ['den ngay', 'ket thuc', 'ngay ket thuc', 'den', 'han', 'han chot']],
+      detail: ['Chi tiết', ['chi tiet', 'mo ta', 'ghi chu', 'noi dung chi tiet']],
+      major: ['Ngành (trống = mọi ngành)', ['nganh', 'ma nganh', 'ap dung nganh']],
+    },
+    required: ['title'],
+  },
+  DOC: {
+    label: 'Hồ sơ cần nộp (danh mục giấy tờ)', perm: 'DOC_CHECKLIST_MANAGE',
+    fields: {
+      title: ['Tên giấy tờ', ['giay to', 'ten giay to', 'ho so', 'thanh phan ho so', 'ten', 'loai giay to']],
+      audience: ['Đối tượng', ['doi tuong', 'ap dung', 'he', 'doi tuong ap dung']],
+      copyType: ['Loại bản', ['loai ban', 'ban chinh ban sao', 'hinh thuc', 'ban']],
+      quantity: ['Số lượng', ['so luong', 'sl', 'so ban']],
+      mandatory: ['Bắt buộc', ['bat buoc', 'bb', 'yeu cau']],
+      detail: ['Hướng dẫn', ['huong dan', 'chi tiet', 'mo ta', 'yeu cau chi tiet']],
+      note: ['Ghi chú', ['ghi chu']],
+    },
+    required: ['title'],
+  },
+  CONSULTANT: {
+    label: 'Đội ngũ tư vấn (thẻ cán bộ trang Liên hệ)', perm: 'CONTACT_CARD_MANAGE',
+    fields: {
+      fullName: ['Họ tên', ['ho ten', 'ho va ten', 'can bo', 'ten can bo', 'ten', 'giao vien']],
+      position: ['Chức vụ', ['chuc vu', 'vi tri', 'chuc danh', 'don vi']],
+      phone: ['Số điện thoại', ['so dien thoai', 'dien thoai', 'sdt', 'dt', 'phone']],
+      zaloPhone: ['Số Zalo', ['zalo', 'so zalo']],
+      email: ['Email', ['email', 'thu dien tu', 'mail']],
+      intro: ['Giới thiệu', ['gioi thieu', 'mo ta', 'phu trach']],
+      levels: ['Hệ tư vấn', ['he tu van', 'he', 'tu van he']],
+    },
+    required: ['fullName'],
+  },
 };
 const KIND_KEYS = Object.keys(KINDS);
 
@@ -218,6 +258,26 @@ async function readXlsx(buffer) {
   });
   return sheets;
 }
+const decodeEntities = (t) => String(t).replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(Number(n)));
+const stripTags = (h) => clean(decodeEntities(String(h).replace(/<br\s*\/?>/gi, ' ').replace(/<\/p>/gi, ' ').replace(/<[^>]+>/g, '')));
+/** Word (.docx): mỗi bảng trong văn bản thành một "trang tính"; kèm toàn văn để AI đọc khi không có bảng. */
+async function readDocx(buffer) {
+  let html;
+  try { ({ value: html } = await mammoth.convertToHtml({ buffer })); } catch { throw new HttpError(400, 'Không đọc được file Word (.docx). File .doc cũ hãy lưu lại thành .docx.'); }
+  const sheets = [];
+  (html.match(/<table[\s\S]*?<\/table>/gi) || []).slice(0, MAX_SHEETS).forEach((t, i) => {
+    const grid = (t.match(/<tr[\s\S]*?<\/tr>/gi) || []).slice(0, MAX_ROWS + 10)
+      .map((tr) => (tr.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/gi) || []).slice(0, MAX_COLS).map(stripTags));
+    const g = trimGrid(grid);
+    if (g.length >= 2) sheets.push({ name: `Bảng ${i + 1}`, grid: g });
+  });
+  const text = clean(decodeEntities(html.replace(/<\/(p|h\d|li|tr)>/gi, '\n').replace(/<[^>]+>/g, ' '))).slice(0, 30000);
+  return { sheets, text: decodeEntities(html.replace(/<\/(p|h\d|li|tr)>/gi, '\n').replace(/<\/t[dh]>/gi, ' | ').replace(/<[^>]+>/g, '')).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 30000) || text };
+}
+async function readPdfText(buffer) {
+  try { const d = await pdfParse(buffer); return String(d.text || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 30000); } catch { throw new HttpError(400, 'Không đọc được file PDF'); }
+}
 function parseDelimited(text) {
   const src = String(text || '').replace(/\r\n?/g, '\n');
   const first = src.split('\n').find((l) => l.trim()) || '';
@@ -282,7 +342,14 @@ function createImportService({ db, configService, llm = null, feeService, faqSer
     let sheets;
     if (/\.xlsx$/i.test(name)) sheets = await readXlsx(buffer);
     else if (/\.(csv|tsv|txt)$/i.test(name)) sheets = [{ name: name.replace(/\.[^.]+$/, ''), grid: parseDelimited(buffer.toString('utf8').replace(/^﻿/, '')) }];
-    else throw new HttpError(400, 'Chỉ nhận file .xlsx, .csv hoặc .tsv');
+    else if (/\.docx$/i.test(name)) {
+      // Word: có bảng -> nạp như Excel; không có bảng (thông báo viết thành đoạn văn) -> AI trích thành các dòng.
+      const doc = await readDocx(buffer);
+      if (doc.sheets.length) return saveBatch({ title: name, source: 'FILE', sheets: doc.sheets, actor, warnings: [`Đã lấy ${doc.sheets.length} bảng trong file Word – kiểm tra phần ghép cột.`] });
+      return aiRowsFromText({ text: doc.text, title: name, actor, what: 'văn bản Word' });
+    } else if (/\.pdf$/i.test(name)) {
+      return aiRowsFromText({ text: await readPdfText(buffer), title: name, actor, what: 'file PDF' });
+    } else throw new HttpError(400, 'Chỉ nhận file .xlsx, .csv, .tsv, .docx hoặc .pdf');
     return saveBatch({ title: name, source: 'FILE', sheets, actor });
   }
   async function createFromPaste({ text, title, actor }) {
@@ -290,6 +357,36 @@ function createImportService({ db, configService, llm = null, feeService, faqSer
     if (grid.length < 2) throw new HttpError(400, 'Dán ít nhất 2 dòng (dòng tiêu đề + dữ liệu), các cột cách nhau bằng Tab (chép từ Excel) hoặc dấu phẩy');
     return saveBatch({ title: String(title || 'Bảng dán').slice(0, 200), source: 'PASTE', sheets: [{ name: 'Bảng dán', grid }], actor });
   }
+  /**
+   * Văn bản (thông báo tuyển sinh dạng Word/PDF không có bảng) -> AI trích các dòng dữ liệu theo đúng loại bảng
+   * (ngành, kinh phí, hỏi đáp, lịch, hồ sơ, đội ngũ tư vấn) -> lô để cán bộ duyệt như file Excel.
+   */
+  async function aiRowsFromText({ text, title, actor, what }) {
+    const body = String(text || '').trim();
+    if (body.length < 30) throw new HttpError(400, `Không đọc được nội dung chữ trong ${what} (file scan/ảnh chưa hỗ trợ). Hãy chép bảng ra Excel hoặc dán vào ô "Dán bảng".`);
+    if (!aiOn()) throw new HttpError(409, `Đọc ${what} không có bảng cần khóa AI (Cài đặt AI). Không có AI: chép bảng ra Excel rồi tải lên.`);
+    const schema = Object.fromEntries(KIND_KEYS.map((k) => [k, { label: KINDS[k].label, fields: Object.fromEntries(Object.entries(KINDS[k].fields).map(([f, [l]]) => [f, l])) }]));
+    const res = await llm.generate({
+      task: 'ANALYTICS', json: true, maxTokens: 3500, temperature: 0, timeoutMs: 90_000,
+      system: 'Bạn trích dữ liệu tuyển sinh từ văn bản để cán bộ nhập vào hệ thống. Chọn MỘT loại bảng phù hợp nhất và trả JSON {"kind": "<loại>", "rows": [{trường: giá trị chữ}], "note": "giải thích ngắn"}. Chỉ lấy thông tin có trong văn bản, không bịa. Ngày ghi dạng YYYY-MM-DD. Hệ ghi viết tắt (TC, CĐ, Hệ 9+, SC, CĐLT, THN).',
+      prompt: `Các loại bảng và trường: ${JSON.stringify(schema)}\n\nVăn bản:\n${body.slice(0, 24000)}`,
+    });
+    let j;
+    try { j = JSON.parse(String(res.text).replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw new HttpError(502, 'AI trả kết quả không đọc được, hãy thử lại hoặc chép bảng ra Excel'); }
+    return rowsToBatch(j, { title: `${title}`, source: 'FILE', actor, warnings: [`AI đọc ${what} (không có bảng) và trích thành các dòng – kiểm tra kỹ từng dòng trước khi nạp.`] });
+  }
+  /** {kind, rows, note} của AI -> lô nhập liệu. */
+  function rowsToBatch(j, { title, source, actor, warnings = [] }) {
+    const kind = KINDS[j.kind] ? j.kind : 'MAJOR';
+    const rows = (Array.isArray(j.rows) ? j.rows : []).slice(0, 300);
+    if (!rows.length) throw new HttpError(422, `AI không tìm ra dữ liệu nào${j.note ? `: ${String(j.note).slice(0, 200)}` : ''}`);
+    const fields = Object.keys(KINDS[kind].fields).filter((f) => rows.some((r) => r[f] !== undefined && r[f] !== null && r[f] !== ''));
+    const grid = [fields.map((f) => KINDS[kind].fields[f][0]), ...rows.map((r) => fields.map((f) => (Array.isArray(r[f]) ? r[f].join(', ') : clean(r[f]))))];
+    const mapping = Object.fromEntries(fields.map((f, i) => [i, f]));
+    return saveBatch({ title: String(title).slice(0, 200), source, sheets: [{ name: KINDS[kind].label.split(' (')[0], grid }], actor,
+      tables: [{ kind, headerRow: 0, mapping, globals: {}, confidence: 0.8, mapper: 'AI' }], warnings: [...warnings, ...(j.note ? [`AI: ${String(j.note).slice(0, 300)}`] : [])] });
+  }
+
   /** Yêu cầu bằng lời ("Chuyển ngành Cơ điện tử sang khoa Kỹ thuật Điện – Điện tử") -> AI đổi thành các dòng thay đổi để duyệt. */
   async function createFromCommand({ text, actor }) {
     const instruction = clean(text).slice(0, 2000);
@@ -300,7 +397,7 @@ function createImportService({ db, configService, llm = null, feeService, faqSer
     const schema = Object.fromEntries(KIND_KEYS.map((k) => [k, Object.fromEntries(Object.entries(KINDS[k].fields).map(([f, [l]]) => [f, l]))]));
     const res = await llm.generate({
       task: 'ANALYTICS', json: true, maxTokens: 2500, temperature: 0, timeoutMs: 60_000,
-      system: 'Bạn chuyển yêu cầu sửa dữ liệu tuyển sinh của cán bộ thành các dòng thay đổi để cán bộ duyệt. Trả JSON {"kind": "MAJOR"|"FEE"|"FAQ", "rows": [{trường: giá trị chữ}], "note": "giải thích ngắn"}. Với ngành học LUÔN ghi "code" của ngành có sẵn (lấy đúng từ danh sách) và chỉ các trường cần đổi; ngành mới thì để code trống và ghi name. Hệ ghi bằng viết tắt (TC, CĐ, Hệ 9+, SC, CĐLT, THN). Không bịa số liệu không có trong yêu cầu.',
+      system: 'Bạn chuyển yêu cầu sửa dữ liệu tuyển sinh của cán bộ thành các dòng thay đổi để cán bộ duyệt. Trả JSON {"kind": "MAJOR"|"FEE"|"FAQ"|"SCHEDULE"|"DOC"|"CONSULTANT", "rows": [{trường: giá trị chữ}], "note": "giải thích ngắn"}. Với ngành học LUÔN ghi "code" của ngành có sẵn (lấy đúng từ danh sách) và chỉ các trường cần đổi; ngành mới thì để code trống và ghi name. Hệ ghi bằng viết tắt (TC, CĐ, Hệ 9+, SC, CĐLT, THN). Không bịa số liệu không có trong yêu cầu.',
       prompt: `Trường theo loại: ${JSON.stringify(schema)}\nHệ: ${LEVEL_LIST.map((l) => `${l.abbr}=${l.shortName}`).join(', ')}\nKhoa hiện có: ${faculties.join('; ')}\nNgành hiện có (mã|tên|khoa|hệ): ${majors.map((m) => `${m.code}|${m.name}|${m.faculty}|${m.levels.map(levelAbbr).join(',')}`).join('\n')}\n\nYêu cầu: ${instruction}`,
     });
     let j;
@@ -333,16 +430,19 @@ function createImportService({ db, configService, llm = null, feeService, faqSer
 
   // ----- Dữ liệu hiện có để so -----
   async function loadContext() {
-    const [{ rows: majors }, { rows: fees }, { rows: faqs }] = await Promise.all([
+    const [{ rows: majors }, { rows: fees }, { rows: faqs }, { rows: items }, { rows: cards }] = await Promise.all([
       db.query(`SELECT code, occupation_code, name, faculty, levels, tuition_per_month_min, tuition_per_month_max, state_support, enterprise_support,
                        duration, is_active, description, internal_note FROM majors`),
       db.query('SELECT id, major_code, level, kind, title, amount, amount_text, condition, in_tuition, note FROM enrollment_fee_items WHERE admission_year = ?', [year()]),
       db.query("SELECT id, question, answer, topic, status FROM faq_entries WHERE status <> 'ARCHIVED'"),
+      db.query(`SELECT id, kind, audience, major_code, code, title, detail, is_mandatory, copy_type, quantity, note, date_from::text AS date_from, date_to::text AS date_to
+                  FROM admission_items WHERE admission_year = ? AND kind IN ('SCHEDULE', 'DOC_CHECKLIST')`, [year()]),
+      db.query('SELECT id, full_name, position, phone, zalo_phone, email, intro, consult_levels FROM contact_cards'),
     ]);
     const byCode = new Map(majors.map((m) => [m.code, m]));
     const byName = new Map(); for (const m of majors) byName.set(norm(m.name), m);
     const faculties = [...new Set(majors.map((m) => m.faculty))];
-    return { majors, byCode, byName, faculties, fees, faqs, faqByQ: new Map(faqs.map((f) => [norm(f.question), f])) };
+    return { majors, byCode, byName, faculties, fees, faqs, faqByQ: new Map(faqs.map((f) => [norm(f.question), f])), items, cards };
   }
   function findMajor(ctx, raw) {
     const s = clean(raw);
@@ -529,7 +629,103 @@ function createImportService({ db, configService, llm = null, feeService, faqSer
     out.action = out.errors.length ? 'ERROR' : !cur ? 'CREATE' : (a && cur.answer !== a) || (out.values.topic && out.values.topic !== cur.topic) ? 'UPDATE' : 'SAME';
     return out;
   }
-  const EVAL = { MAJOR: evalMajor, FEE: evalFee, FAQ: evalFaq };
+  /** "15/3/2027", "2027-03-15", "15-03-2027" -> '2027-03-15'. */
+  function parseDate(raw) {
+    const s = clean(raw);
+    if (!s) return { value: null };
+    let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+    if (m) return { value: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` };
+    m = /(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(s);
+    if (m) return { value: `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` };
+    return { error: `"${s}" không đọc được thành ngày (dạng 15/03/2027)` };
+  }
+  function evalSchedule(raw, ctx) {
+    const out = { fields: [], errors: [], notes: [], values: {} };
+    const title = clean(raw.title).slice(0, 300);
+    if (!title) out.errors.push('Thiếu tên đợt/mốc');
+    const from = parseDate(raw.dateFrom); const to = parseDate(raw.dateTo);
+    if (from.error) out.errors.push(from.error); if (to.error) out.errors.push(to.error);
+    if (from.value && to.value && from.value > to.value) out.errors.push('Từ ngày phải trước đến ngày');
+    let majorCode = null;
+    if (clean(raw.major)) { const m = findMajor(ctx, raw.major); if (m) majorCode = m.code; else out.errors.push(`Không tìm thấy ngành "${clean(raw.major)}"`); }
+    const cur = ctx.items.find((i) => i.kind === 'SCHEDULE' && norm(i.title) === norm(title) && (i.major_code || null) === majorCode);
+    out.cur = cur || null;
+    const add = (key, label, value, old) => out.fields.push({ key, label, value, ...(cur && old !== undefined && String(old ?? '') !== String(value ?? '') ? { old } : {}) });
+    out.values = { title, dateFrom: from.value, dateTo: to.value, detail: String(raw.detail ?? '').trim().slice(0, 2000), majorCode };
+    add('title', 'Tên đợt / mốc', title);
+    if (from.value) add('dateFrom', 'Từ ngày', from.value, cur?.date_from);
+    if (to.value) add('dateTo', 'Đến ngày', to.value, cur?.date_to);
+    if (out.values.detail) add('detail', 'Chi tiết', out.values.detail.slice(0, 200), cur?.detail);
+    if (majorCode) add('major', 'Ngành', majorCode);
+    out.title = title || '(chưa có tên)';
+    const changed = cur && ((from.value && from.value !== cur.date_from) || (to.value && to.value !== cur.date_to) || (out.values.detail && out.values.detail !== cur.detail));
+    out.action = out.errors.length ? 'ERROR' : !cur ? 'CREATE' : changed ? 'UPDATE' : 'SAME';
+    return out;
+  }
+  function evalDoc(raw, ctx) {
+    const out = { fields: [], errors: [], notes: [], values: {} };
+    const title = clean(raw.title).slice(0, 300);
+    if (!title) out.errors.push('Thiếu tên giấy tờ');
+    const n = norm(raw.audience);
+    let audience = 'CHINH_QUY'; let guessAud = !n;
+    if (n) {
+      const hit = Object.entries(AUDIENCES).find(([k, l]) => norm(k.replace(/_/g, ' ')) === n || norm(l) === n || norm(l).includes(n) || (n.includes('9') && k === 'HE_9_PLUS'));
+      if (hit) audience = hit[0]; else { guessAud = true; out.notes.push(`Không nhận ra đối tượng "${clean(raw.audience)}" – dùng ${AUDIENCES.CHINH_QUY}`); }
+    }
+    let copyType = null;
+    if (clean(raw.copyType)) {
+      const c = norm(raw.copyType);
+      const hit = Object.entries(COPY_TYPES).find(([k, l]) => norm(l) === c || norm(k.replace(/_/g, ' ')) === c) || Object.entries(COPY_TYPES).find(([, l]) => c.includes(norm(l)));
+      copyType = hit ? hit[0] : null;
+      if (!hit) out.notes.push(`Không nhận ra loại bản "${clean(raw.copyType)}"`);
+    }
+    const qn = clean(raw.quantity) ? Number(/\d+/.exec(raw.quantity)?.[0]) : null;
+    const mand = clean(raw.mandatory) ? parseBool(raw.mandatory) : { value: true };
+    if (mand.error) out.errors.push(mand.error);
+    const cur = ctx.items.find((i) => i.kind === 'DOC_CHECKLIST' && i.audience === audience && norm(i.title) === norm(title));
+    out.cur = cur || null;
+    out.values = { title, audience, copyType, quantity: qn || null, mandatory: mand.value ?? true, detail: String(raw.detail ?? '').trim().slice(0, 2000), note: clean(raw.note).slice(0, 500) };
+    const add = (key, label, value, old, guess) => out.fields.push({ key, label, value, ...(guess ? { guess: true } : {}), ...(cur && old !== undefined && String(old ?? '') !== String(value ?? '') ? { old } : {}) });
+    add('title', 'Tên giấy tờ', title);
+    add('audience', 'Đối tượng', AUDIENCES[audience], undefined, guessAud && Boolean(n));
+    if (copyType) add('copyType', 'Loại bản', COPY_TYPES[copyType], cur ? COPY_TYPES[cur.copy_type] : undefined);
+    if (qn) add('quantity', 'Số lượng', qn, cur?.quantity);
+    add('mandatory', 'Bắt buộc', out.values.mandatory ? 'Có' : 'Không', cur ? (cur.is_mandatory ? 'Có' : 'Không') : undefined);
+    if (out.values.detail) add('detail', 'Hướng dẫn', out.values.detail.slice(0, 200), cur?.detail);
+    out.title = title || '(chưa có tên giấy tờ)';
+    const changed = cur && ((copyType && copyType !== cur.copy_type) || (qn && qn !== cur.quantity) || out.values.mandatory !== cur.is_mandatory || (out.values.detail && out.values.detail !== cur.detail) || (out.values.note && out.values.note !== cur.note));
+    out.action = out.errors.length ? 'ERROR' : !cur ? 'CREATE' : changed ? 'UPDATE' : 'SAME';
+    return out;
+  }
+  function evalConsultant(raw, ctx) {
+    const out = { fields: [], errors: [], notes: [], values: {} };
+    const fullName = clean(raw.fullName).slice(0, 100);
+    if (!fullName) out.errors.push('Thiếu họ tên');
+    const ph = (x) => { const d = String(x || '').replace(/[\s.-]/g, '').replace(/^\+84/, '0'); return d ? (/^0\d{9}$/.test(d) ? d : { bad: d }) : null; };
+    const phone = ph(raw.phone); const zalo = ph(raw.zaloPhone);
+    if (phone?.bad) out.errors.push(`Số điện thoại "${phone.bad}" không hợp lệ`);
+    if (zalo?.bad) out.errors.push(`Số Zalo "${zalo.bad}" không hợp lệ`);
+    const email = clean(raw.email);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) out.errors.push(`Email "${email}" không hợp lệ`);
+    const lv = parseLevels(raw.levels);
+    if (lv.error) out.notes.push(lv.error);
+    const cur = ctx.cards.find((c) => (typeof phone === 'string' && c.phone === phone) || norm(c.full_name) === norm(fullName));
+    out.cur = cur || null;
+    out.values = { fullName, position: clean(raw.position).slice(0, 120) || null, phone: typeof phone === 'string' ? phone : null, zaloPhone: typeof zalo === 'string' ? zalo : null,
+      email: email || null, intro: String(raw.intro ?? '').trim().slice(0, 600) || null, levels: lv.values.length ? lv.values : null };
+    const add = (key, label, value, old) => { if (value === null || value === undefined || value === '') return; out.fields.push({ key, label, value, ...(cur && old !== undefined && String(old ?? '') !== String(value) ? { old } : {}) }); };
+    add('fullName', 'Họ tên', fullName, cur?.full_name);
+    add('position', 'Chức vụ', out.values.position, cur?.position);
+    add('phone', 'Số điện thoại', out.values.phone, cur?.phone);
+    add('zaloPhone', 'Số Zalo', out.values.zaloPhone, cur?.zalo_phone);
+    add('email', 'Email', out.values.email, cur?.email);
+    add('intro', 'Giới thiệu', out.values.intro && out.values.intro.slice(0, 200), cur?.intro);
+    if (out.values.levels) add('levels', 'Hệ tư vấn', out.values.levels.map(levelAbbr).join(', '), cur ? (cur.consult_levels || []).map(levelAbbr).join(', ') : undefined);
+    out.title = fullName || '(chưa có tên)';
+    out.action = out.errors.length ? 'ERROR' : !cur ? 'CREATE' : out.fields.some((f) => f.old !== undefined) ? 'UPDATE' : 'SAME';
+    return out;
+  }
+  const EVAL = { MAJOR: evalMajor, FEE: evalFee, FAQ: evalFaq, SCHEDULE: evalSchedule, DOC: evalDoc, CONSULTANT: evalConsultant };
 
   function buildRows(batch, ctx) {
     const rows = [];
@@ -697,7 +893,64 @@ function createImportService({ db, configService, llm = null, feeService, faqSer
     await faqService.create({ question: v.question, answer: v.answer, topic: v.topic || 'KHAC', actor, ip });
     return 'Đã thêm hỏi đáp nháp (chờ duyệt)';
   }
-  const APPLY = { MAJOR: applyMajor, FEE: applyFee, FAQ: applyFaq };
+  async function applySchedule(v, cur, { actor, ip }) {
+    return db.withTransaction(async (c) => {
+      if (cur) {
+        const f = {};
+        if (v.dateFrom) f.date_from = v.dateFrom; if (v.dateTo) f.date_to = v.dateTo; if (v.detail) f.detail = v.detail;
+        await admissionItemRepository.update(c, Number(cur.id), f);
+        await auditRepository.insert(c, { actorId: actor.id, action: 'ADMISSION_ITEM_UPDATE', targetType: 'ADMISSION_ITEM', targetId: cur.id, ip, payload: { via: 'import', ...f } });
+        return 'Đã cập nhật mốc lịch';
+      }
+      const it = await admissionItemRepository.insert(c, { kind: 'SCHEDULE', title: v.title, detail: v.detail || '', date_from: v.dateFrom, date_to: v.dateTo, major_code: v.majorCode, admission_year: year() });
+      await auditRepository.insert(c, { actorId: actor.id, action: 'ADMISSION_ITEM_CREATE', targetType: 'ADMISSION_ITEM', targetId: it.id, ip, payload: { via: 'import', kind: 'SCHEDULE', title: v.title } });
+      return 'Đã thêm mốc lịch';
+    });
+  }
+  async function applyDoc(v, cur, { actor, ip }) {
+    return db.withTransaction(async (c) => {
+      if (cur) {
+        const f = { is_mandatory: v.mandatory };
+        if (v.copyType) f.copy_type = v.copyType; if (v.quantity) f.quantity = v.quantity; if (v.detail) f.detail = v.detail; if (v.note) f.note = v.note;
+        await admissionItemRepository.update(c, Number(cur.id), f);
+        await auditRepository.insert(c, { actorId: actor.id, action: 'ADMISSION_ITEM_UPDATE', targetType: 'ADMISSION_ITEM', targetId: cur.id, ip, payload: { via: 'import', ...f } });
+        return 'Đã cập nhật giấy tờ';
+      }
+      // Mã giấy tờ tự sinh từ tên, không trùng trong cùng đối tượng.
+      const base = (slugCode(v.title) || 'GIAY_TO').replace(/^(\d)/, 'GT_$1');
+      let code = base;
+      for (let n = 2; n < 100; n += 1) {
+        const { rows } = await c.query(`SELECT 1 FROM admission_items WHERE kind = 'DOC_CHECKLIST' AND admission_year = ? AND audience = ? AND code = ?`, [year(), v.audience, code]);
+        if (!rows.length) break;
+        code = `${base.slice(0, 26)}_${n}`;
+      }
+      const it = await admissionItemRepository.insert(c, { kind: 'DOC_CHECKLIST', audience: v.audience, code, title: v.title, detail: v.detail || '', is_mandatory: v.mandatory,
+        copy_type: v.copyType, quantity: v.quantity, note: v.note || null, admission_year: year() });
+      await auditRepository.insert(c, { actorId: actor.id, action: 'ADMISSION_ITEM_CREATE', targetType: 'ADMISSION_ITEM', targetId: it.id, ip, payload: { via: 'import', kind: 'DOC_CHECKLIST', title: v.title } });
+      return 'Đã thêm giấy tờ';
+    });
+  }
+  async function applyConsultant(v, cur, { actor, ip }) {
+    return db.withTransaction(async (c) => {
+      let id;
+      if (cur) {
+        const sets = []; const args = [];
+        const put = (col, val) => { if (val !== null && val !== undefined) { sets.push(`${col} = ?`); args.push(val); } };
+        put('full_name', v.fullName); put('position', v.position); put('phone', v.phone); put('zalo_phone', v.zaloPhone); put('email', v.email); put('intro', v.intro); put('consult_levels', v.levels);
+        if (sets.length) await c.query(`UPDATE contact_cards SET ${sets.join(', ')}, updated_at = now() WHERE id = ?`, [...args, cur.id]);
+        id = cur.id;
+      } else {
+        const { rows } = await c.query(
+          `INSERT INTO contact_cards (full_name, position, phone, zalo_phone, email, intro, consult_levels, order_no)
+           VALUES (?, COALESCE(?, 'Cán bộ tư vấn tuyển sinh'), ?, ?, ?, COALESCE(?, ''), COALESCE(?::text[], '{}'), (SELECT COALESCE(max(order_no), 0) + 1 FROM contact_cards)) RETURNING id`,
+          [v.fullName, v.position, v.phone, v.zaloPhone, v.email, v.intro, v.levels]);
+        id = rows[0].id;
+      }
+      await auditRepository.insert(c, { actorId: actor.id, action: cur ? 'CONTACT_CARD_UPDATE' : 'CONTACT_CARD_CREATE', targetType: 'CONTACT_CARD', targetId: id, ip, payload: { via: 'import', name: v.fullName } });
+      return cur ? 'Đã cập nhật thẻ cán bộ' : 'Đã thêm thẻ cán bộ (chưa có ảnh)';
+    });
+  }
+  const APPLY = { MAJOR: applyMajor, FEE: applyFee, FAQ: applyFaq, SCHEDULE: applySchedule, DOC: applyDoc, CONSULTANT: applyConsultant };
 
   async function apply(id, { actor, ip, can }) {
     const batch = await loadBatch(id);
@@ -710,7 +963,7 @@ function createImportService({ db, configService, llm = null, feeService, faqSer
     const state = {};
     for (const r of rows) {
       // Tính lại ngay trước khi ghi (dữ liệu có thể vừa đổi) – dùng ngữ cảnh mới nhất sau mỗi dòng ngành để mã tự sinh không trùng.
-      const fresh = EVAL[r.kind](r.raw, r.kind === 'MAJOR' ? await loadContext() : ctx);
+      const fresh = EVAL[r.kind](r.raw, ['MAJOR', 'DOC', 'SCHEDULE', 'CONSULTANT'].includes(r.kind) ? await loadContext() : ctx);
       try {
         if (fresh.action === 'ERROR') throw new HttpError(400, fresh.errors.join('; '));
         if (fresh.action === 'SAME') { state[r.key] = { appliedAt: new Date().toISOString(), result: 'Không đổi' }; continue; }

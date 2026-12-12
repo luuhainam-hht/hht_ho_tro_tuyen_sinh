@@ -32,6 +32,7 @@ module.exports = function appointmentRoutes({ appointmentService, otpService, vi
       contactPhone: v.phone(req.body, 'contactPhone'),
       contactEmail: v.email(req.body, 'contactEmail'),
       contactAddress: v.str(req.body, 'contactAddress', { label: 'Địa chỉ thường trú', max: 300 }),
+      academicScore: v.number(req.body, 'academicScore', { label: 'Điểm học tập (thang 10)', min: 0, max: 10 }),
       consent: v.bool(req.body, 'consent', { fallback: false }),
       otpToken: v.str(req.body, 'otpToken', { max: 100 }),
       visitorHash: visitorHash(req),
@@ -39,7 +40,7 @@ module.exports = function appointmentRoutes({ appointmentService, otpService, vi
   }));
 
   // Xác thực SĐT bằng OTP (đặt TRƯỚC '/:code').
-  r.post('/otp/send', limits.otp, ah(async (req, res) => res.json(await otpService.send(v.phone(req.body, 'phone', { required: true }), { ip: req.ip }))));
+  r.post('/otp/send', limits.otp, ah(async (req, res) => res.json(await otpService.send(v.phone(req.body, 'phone', { required: true }), { ip: req.ip, channel: v.oneOf(req.body, 'channel', ['ZALO', 'SMS']) || null }))));
   r.post('/otp/verify', limits.otp, ah(async (req, res) => res.json(await otpService.verify(
     v.phone(req.body, 'phone', { required: true }), v.str(req.body, 'code', { label: 'Mã xác thực', required: true, max: 6 }),
   ))));

@@ -58,6 +58,91 @@
     ['Kinh phí nhập học', (m) => (m.fees?.total ? money(m.fees.total) : null)],
   ];
 
+
+  // ---------- Ước tính chi phí học ----------
+  const pct = (t) => { const m = /(\d+(?:[.,]\d+)?)\s*%/.exec(String(t || '')); return m ? Number(m[1].replace(',', '.')) : 0; };
+  /** "4 năm (3 năm THPT…)" -> 4; "18 tháng" -> 1.5; không đọc được -> null. */
+  function yearsOf(text) {
+    const t = String(text || '');
+    const y = /(\d+(?:[.,]\d+)?)\s*năm/i.exec(t); if (y) return Number(y[1].replace(',', '.'));
+    const mo = /(\d+)\s*tháng/i.exec(t); if (mo) return Math.round((Number(mo[1]) / 12) * 10) / 10;
+    return null;
+  }
+  const calc = { code: '', level: '', years: null, months: 10 };
+  async function renderCalc() {
+    const host = $('#cost-calc');
+    if (!host) return;
+    const pool = [...new Set([...selected(), ...hht.saved.list().map((x) => x.code)])];
+    const hasFee = (code) => { const x = all.find((m) => m.code === code); return Boolean(x && (x.tuition_per_month_min || x.tuition_per_month_max)); };
+    if (!calc.code) calc.code = pool.find(hasFee) || all.find((m) => hasFee(m.code))?.code || pool[0] || all[0]?.code || '';
+    const m = calc.code ? await detail(calc.code) : null;
+    const lv = m?.levels || [];
+    if (!lv.includes(calc.level)) calc.level = lv[0] || '';
+    const prog = (m?.programs || []).find((p) => p.level === calc.level);
+    if (calc.years === null) calc.years = yearsOf(prog?.duration) || yearsOf(m?.duration) || 2;
+    const form = el('form', { class: 'form panel cost-calc', 'data-action': 'cost-noop', noValidate: true },
+      el('div', { class: 'form-grid' },
+        el('label', {}, el('span', {}, 'Ngành'), el('select', { name: 'code' },
+          [...new Set(all.map((x) => x.faculty))].map((f) => el('optgroup', { label: `Khoa ${f}` }, all.filter((x) => x.faculty === f).map((x) => el('option', { value: x.code, selected: x.code === calc.code }, x.name)))))),
+        el('label', {}, el('span', {}, 'Hệ'), el('select', { name: 'level' }, lv.map((c) => el('option', { value: c, selected: c === calc.level }, levelName(c))))),
+        el('label', {}, el('span', {}, 'Số năm học'), el('input', { name: 'years', type: 'number', min: '0.5', max: '6', step: '0.5', value: String(calc.years) })),
+        el('label', {}, el('span', {}, 'Số tháng học mỗi năm'), el('input', { name: 'months', type: 'number', min: '1', max: '12', step: '1', value: String(calc.months) }))),
+      costResult(m, prog));
+    form.addEventListener('change', (e) => {
+      const f = e.currentTarget;
+      if (e.target.name === 'code') { calc.code = f.code.value; calc.level = ''; calc.years = null; }
+      if (e.target.name === 'level') { calc.level = f.level.value; calc.years = null; }
+      if (e.target.name === 'years') calc.years = Math.min(6, Math.max(0.5, Number(f.years.value) || 1));
+      if (e.target.name === 'months') calc.months = Math.min(12, Math.max(1, Math.round(Number(f.months.value) || 10)));
+      renderCalc();
+    });
+    host.replaceChildren(form);
+  }
+  function costResult(m, prog) {
+    if (!m) return el('p', { class: 'muted' }, 'Chưa có ngành để tính.');
+    const lo = m.tuition_per_month_min || m.tuition_per_month_max; const hi = m.tuition_per_month_max || m.tuition_per_month_min;
+    if (!lo) return el('p', { class: 'note mt-s' }, 'Ngành này chưa công bố học phí theo tháng. Em hỏi Trung tâm Tuyển sinh hoặc xem mục Học phí ở trang chi tiết ngành.');
+    const months = calc.years * calc.months;
+    const appliesLv = !(m.support_levels || []).length || m.support_levels.includes(calc.level);
+    const custom = m.support_mode === 'CUSTOM';
+    const rate = custom || !appliesLv ? 0 : Math.min(100, pct(m.state_support) + pct(m.enterprise_support));
+    const span = (a, b) => (a === b ? money(a) : `${money(a)} – ${money(b)}`);
+    const totLo = lo * months; const totHi = hi * months;
+    const supLo = Math.round((totLo * rate) / 100); const supHi = Math.round((totHi * rate) / 100);
+    const fee = m.fees?.total || 0;
+    return el('div', { class: 'cost-out' },
+      el('div', { class: 'row' }, el('span', {}, `Học phí ${span(lo, hi)}/tháng × ${months.toLocaleString('vi-VN')} tháng`), el('strong', {}, span(totLo, totHi))),
+      rate ? el('div', { class: 'row' }, el('span', {}, `Hỗ trợ học phí ${rate}% (${[m.state_support && `Nhà nước ${m.state_support}`, m.enterprise_support && `Doanh nghiệp ${m.enterprise_support}`].filter(Boolean).join(' + ')})`), el('strong', {}, `− ${span(supLo, supHi)}`))
+        : el('div', { class: 'row' }, el('span', { class: 'muted' }, custom ? `Hỗ trợ: ${m.support_custom || 'theo thông báo riêng'}` : appliesLv ? 'Chưa có mức hỗ trợ học phí' : `Hệ ${levelName(calc.level)} không thuộc diện hỗ trợ học phí`), el('span', {}, '–')),
+      fee ? el('div', { class: 'row' }, el('span', {}, 'Kinh phí nhập học (một lần)'), el('strong', {}, money(fee))) : null,
+      el('div', { class: 'row row--total' }, el('span', {}, 'Ước tính gia đình cần chuẩn bị'), el('strong', {}, span(totLo - supLo + fee, totHi - supHi + fee))),
+      el('p', { class: 'tiny muted mb-0' }, `Tính theo ${calc.months} tháng học/năm${prog?.duration ? `; thời gian học hệ này: ${prog.duration}` : ''}. Chưa gồm học bổng, miễn giảm theo đối tượng, ăn ở, đi lại. Mức thu chính thức theo thông báo của Nhà trường.`),
+      el('div', { class: 'btn-row' }, el('a', { class: 'btn btn--sm btn--primary', href: `/dang-ky-xet-tuyen.html?major=${encodeURIComponent(m.code)}` }, 'Đăng ký xét tuyển ngành này'),
+        hht.saved.button(m.code, m.name)));
+  }
+
+  // ---------- Ngành đã lưu ----------
+  function renderSaved() {
+    const host = $('#saved-majors');
+    if (!host) return;
+    const list = hht.saved.list().filter((x) => !all.length || all.some((m) => m.code === x.code));
+    if (!list.length) {
+      host.replaceChildren(el('p', { class: 'muted' }, 'Chưa lưu ngành nào. Bấm "♡ Lưu" ở trang Ngành học hoặc trang chi tiết ngành để giữ lại các ngành em quan tâm.'));
+      return;
+    }
+    const share = `${location.origin}/so-sanh-nganh.html?luu=${list.map((x) => encodeURIComponent(x.code)).join(',')}#da-luu`;
+    host.replaceChildren(
+      el('div', { class: 'saved-list' }, list.map((x) => el('span', { class: 'chip' },
+        el('a', { href: `/nganh-chi-tiet.html?code=${encodeURIComponent(x.code)}` }, (all.find((m) => m.code === x.code) || x).name || x.code),
+        el('button', { type: 'button', class: 'chip-x', 'data-action': 'saved-toggle', 'data-code': x.code, 'data-name': x.name, 'aria-label': `Bỏ lưu ${x.name}` }, '×')))),
+      el('div', { class: 'btn-row mt-s' },
+        el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'saved-compare', disabled: list.length < 2 }, `So sánh ${Math.min(3, list.length)} ngành đầu`),
+        el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'saved-share', 'data-url': share }, 'Chép đường dẫn gửi qua Zalo'),
+        el('a', { class: 'btn btn--sm', href: `https://zalo.me/share?url=${encodeURIComponent(share)}`, target: '_blank', rel: 'noopener' }, 'Chia sẻ Zalo')),
+      el('p', { class: 'tiny muted' }, 'Danh sách lưu trên trình duyệt này, không cần đăng nhập. Gửi đường dẫn để bố mẹ, bạn bè mở cùng danh sách.'));
+  }
+  document.addEventListener('hht-saved', () => { renderSaved(); });
+
   async function detail(code) {
     if (!cache.has(code)) cache.set(code, apiClient.get(`/api/handbook/majors/${encodeURIComponent(code)}`).then((r) => r.major).catch(() => null));
     return cache.get(code);
@@ -125,6 +210,11 @@
   }
 
   actionDelegate.register({
+    'cost-noop': () => {},
+    'saved-compare': () => setSelected(hht.saved.list().slice(0, MAX).map((x) => x.code)).then(() => $('#compare-table').scrollIntoView({ behavior: 'smooth' })),
+    async 'saved-share'(b) {
+      try { await navigator.clipboard.writeText(b.dataset.url); toast('Đã chép đường dẫn – dán vào Zalo để gửi', 'ok'); } catch { window.prompt('Chép đường dẫn này:', b.dataset.url); }
+    },
     'cmp-remove': (b) => setSelected(selected().filter((c) => c !== b.dataset.code)),
     'cmp-clear': () => setSelected([]),
     async 'cmp-share'() {
@@ -141,7 +231,15 @@
       // Mở từ đường dẫn bạn bè gửi: lưu luôn danh sách đó để thanh "So sánh" ở các trang khác khớp.
       const codes = selected().filter((c) => all.some((m) => m.code === c));
       if (hht.params().get('nganh')) compare.save(codes.map((c) => ({ code: c, name: all.find((m) => m.code === c).name })));
+      // Đường dẫn "Ngành đã lưu" bạn bè gửi (?luu=a,b): gộp vào danh sách đã lưu của máy này.
+      const shared = (hht.params().get('luu') || '').split(',').map((x) => x.trim()).filter((c) => all.some((m) => m.code === c));
+      if (shared.length) {
+        const cur = hht.saved.list();
+        hht.saved.save([...cur, ...shared.filter((c) => !cur.some((x) => x.code === c)).map((c) => ({ code: c, name: all.find((m) => m.code === c).name }))]);
+      }
       await render();
+      renderSaved();
+      await renderCalc();
     } catch (e) { $('#compare-table').replaceChildren(el('p', { class: 'note note--stop' }, e.message)); }
   })();
 })();

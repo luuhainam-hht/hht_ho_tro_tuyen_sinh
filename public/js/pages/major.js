@@ -210,7 +210,9 @@
           if (first) sel.value = first;
           draw();
         }).catch((e) => host.replaceChildren(el('p', { class: 'note' }, e.message)));
-        return el('div', {}, el('label', { class: 'inline-label' }, 'Em đang ở trình độ: ', sel), host,
+        const png = el('button', { type: 'button', class: 'btn btn--sm mt-s no-print' }, '⬇ Lưu sơ đồ thành ảnh');
+        png.addEventListener('click', () => hhtRoadmap.toPng(host, { subtitle: `${hhtRoadmap.EDU[sel.value]} · Ngành ${m.name}` }).then(() => toast('Đã lưu ảnh sơ đồ', 'ok')).catch((e) => toast(e.message, 'error')));
+        return el('div', {}, el('label', { class: 'inline-label' }, 'Em đang ở trình độ: ', sel), host, png,
           el('p', { class: 'small mt-s' }, el('a', { href: `/lo-trinh.html?major=${encodeURIComponent(m.code)}` }, 'Mở trang Lộ trình học tập đầy đủ →')));
       } },
       hasGallery ? { id: 'hinh-anh', label: 'Hình ảnh', count: galleryItems.length, render: () => gallery(m) } : null,
@@ -225,7 +227,7 @@
           el('button', { class: 'btn btn--tag', 'data-action': 'ask', 'data-question': `Ngành ${m.name} học những gì, ra trường làm gì?`, 'data-major': m.code }, 'Hỏi thêm về ngành này'),
           el('a', { class: 'btn', href: `/lien-he.html?major=${encodeURIComponent(m.code)}#tu-van` }, 'Tư vấn với cán bộ'),
           el('a', { class: 'btn', href: `/ho-so.html?major=${encodeURIComponent(m.code)}` }, 'Xem hồ sơ cần nộp'),
-          hht.compare.button(m.code, m.name, { small: false }),
+          hht.compare.button(m.code, m.name, { small: false }), hht.saved.button(m.code, m.name, { small: false }),
           q?.status === 'FULL' ? null : el('a', { class: 'btn btn--tag', href: `/dang-ky-xet-tuyen.html?major=${encodeURIComponent(m.code)}` }, 'Đăng ký xét tuyển'),
           q?.status === 'FULL' ? null : el('a', { class: 'btn btn--primary', href: `/dat-lich.html?major=${encodeURIComponent(m.code)}` }, 'Đặt lịch nộp hồ sơ'))),
       m.related?.length ? el('div', { class: 'panel' }, el('h3', {}, 'Cùng khoa'),

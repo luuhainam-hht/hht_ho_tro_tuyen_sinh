@@ -20,7 +20,7 @@
     el('div', { id: 'appt-lookup' })];
   }
   const who = (a) => [el('strong', {}, a.contact_name || '–'), el('div', { class: 'muted' }, [a.contact_phone, a.phone_verified ? '✓ đã xác thực' : null].filter(Boolean).join(' · ')),
-    a.contact_email ? el('div', { class: 'muted' }, a.contact_email) : null, a.contact_address ? el('div', { class: 'tiny muted' }, a.contact_address) : null];
+    a.contact_email ? el('div', { class: 'muted' }, a.contact_email) : null, a.contact_address ? el('div', { class: 'tiny muted' }, a.contact_address) : null, admin.potential(a.academic_score)];
   /** Giấy còn thiếu: gọn thành "Thiếu N giấy", bấm để xem danh sách. */
   function missingCell(a) {
     const miss = a.checklist_snapshot?.missingMandatory || [];

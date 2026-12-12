@@ -47,6 +47,11 @@ const { createRegistrationService } = require('./services/registrationService');
 const { createImportService } = require('./services/importService');
 const { createVisitorHasher } = require('./services/visitor');
 const { createJobRunner } = require('./services/jobRunner');
+const { createBackupService } = require('./services/backupService');
+const { createWeeklyReport } = require('./services/weeklyReport');
+const { createEventService } = require('./services/eventService');
+const { createProspectService } = require('./services/prospectService');
+const { createSeoService } = require('./services/seoService');
 const { createScheduler } = require('./services/scheduler');
 const { createLevelService } = require('./services/levelService');
 const { createFeeService } = require('./services/feeService');
@@ -131,10 +136,14 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   const analyticsService = createAnalyticsService({ db, configService, llm, logger });
   const maintenanceService = createMaintenanceService({ db, configService, classifier });
   const appointmentService = createAppointmentService({ db, configService, broadcast, quotaService, otpService });
-  const registrationService = createRegistrationService({ db, configService, otpService, broadcast });
+  const registrationService = createRegistrationService({ db, configService, otpService, zalo, broadcast, logger });
   const importService = createImportService({ db, configService, llm, feeService, faqService, logger, broadcast });
   const messengerService = createMessengerService({ db, configService, answerService, env, logger, ...(fetchImpl ? { fetchImpl } : {}) });
   const staffService = createStaffService({ db, configService });
+  const seoService = createSeoService({ db, env, configService, logger });
+  const eventService = createEventService({ db, configService, otpService, zalo, broadcast, logger });
+  const prospectService = createProspectService({ db, configService, zalo, logger });
+  const backupService = createBackupService({ db, env, configService, logger, ...(fetchImpl ? { fetchImpl } : {}) });
   const visitorHash = createVisitorHasher(env.VISITOR_HASH_SECRET);
 
   const jobRunner = createJobRunner({
@@ -160,9 +169,12 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
       GENERATE_SLOTS: () => appointmentService.generateSlots(),
       APPOINTMENT_NO_SHOW: () => appointmentService.markNoShows(),
       VERIFY_AUDIT: () => verifyAuditChain({ source: 'nightly' }),
+      BACKUP_DATA: () => backupService.nightly(),
+      WEEKLY_REPORT: () => weeklyReport.run(),
     },
   });
   const healthMonitor = createHealthMonitor({ db, llm, env, logger });
+  const weeklyReport = createWeeklyReport({ analyticsService, healthMonitor, configService, db, logger });
   const auditSeal = createAuditSeal({ db, logger });
   auditSeal.listen(auditRepository.events);
   /**
@@ -194,6 +206,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
       healthAlert: () => healthMonitor.alertTick(), // tự giãn 5 phút/lần; gửi cảnh báo khi có sự cố
       appointmentRemind: async () => { await appointmentReminder.cleanupStuck(); return appointmentReminder.tick(); }, // nhắc lịch hôm trước
       zaloKeepAlive: () => zalo.keepAlive(), // làm mới mã Zalo trước khi hết hạn
+      eventRemind: () => eventService.remindTick(), // nhắc người đăng ký Ngày hội/tham quan hôm trước
       sealAudit: () => auditSeal.seal(), // nối nhật ký mới vào chuỗi niêm phong (thường đã làm ngay khi ghi)
       notifyChanges: () => changeNotifier.tick(), // báo thay đổi (đăng nhập, tài khoản, cấu hình…) qua Telegram
       refreshMajors: () => (Date.now() - majorsCache.at > 5 * 60_000 ? refreshMajors() : null),
@@ -212,7 +225,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   return {
     env, db, logger, isOriginAllowed, wsHub, broadcast, pgBus, configService, llm, aiMeter, aiKeyService, authService, staffService, classifier, faqMatcher, retriever, liveKnowledge,
     answerService, ingestService, kbService, faqService, handoffService, handbookService, contactCardService, recommendService, analyticsService,
-    maintenanceService, appointmentService, registrationService, importService, messengerService, levelService, mediaService, newsService, siteContentService, consultService, surveyService, popularQuestionService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, jobRunner, scheduler, healthMonitor, changeNotifier, auditSeal, verifyAuditChain, telegramBot, telegramCommands, zalo, appointmentReminder, onBusEvent, refreshMajors,
+    maintenanceService, appointmentService, registrationService, importService, messengerService, levelService, mediaService, newsService, siteContentService, consultService, surveyService, popularQuestionService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, backupService, weeklyReport, eventService, prospectService, seoService, jobRunner, scheduler, healthMonitor, changeNotifier, auditSeal, verifyAuditChain, telegramBot, telegramCommands, zalo, appointmentReminder, onBusEvent, refreshMajors,
     pgBusState: () => ({ connected: pgBus.isConnected() }),
   };
 }

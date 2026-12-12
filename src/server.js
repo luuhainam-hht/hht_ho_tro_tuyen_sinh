@@ -98,6 +98,10 @@ function createApp(c) {
   const registration = require('./routes/registrationRoutes');
   app.use('/api/registrations', registration.publicRegistrationRoutes(deps));
   app.use('/api/admin/registrations', staff, registration.adminRegistrationRoutes(deps));
+  const events = require('./routes/eventRoutes');
+  app.use('/api/events', events.publicEventRoutes(deps));
+  app.use('/api/admin/events', staff, events.adminEventRoutes(deps));
+  app.use('/api/admin/prospects', staff, require('./routes/prospectRoutes')(deps));
   app.use('/api/admin/news', staff, adminContent.adminNewsRoutes(deps));
   app.use('/api/admin/media', staff, adminContent.adminMediaRoutes(deps));
   app.use('/api/admin/site-content', staff, adminContent.adminSiteContentRoutes(deps));
@@ -107,7 +111,15 @@ function createApp(c) {
   app.use('/api/admin/reports', staff, adminContent.adminReportRoutes(deps));
   app.use('/api', require('./routes/publicRoutes')(deps)); // mount trần: luôn SAU CÙNG
 
-  const assets = c.staticAssets || createStaticAssets(PUBLIC_DIR, { production: c.env.NODE_ENV === 'production', logger: c.logger });
+  // SEO: robots.txt, sitemap.xml, thẻ chia sẻ trong HTML (trang chi tiết ngành/tin lấy tiêu đề, ảnh từ CSDL).
+  const seo = c.seoService;
+  if (seo) {
+    app.get('/robots.txt', (req, res) => res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(seo.robots(req)));
+    app.get('/sitemap.xml', async (req, res, next) => {
+      try { res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(await seo.sitemap(req)); } catch (err) { next(err); }
+    });
+  }
+  const assets = c.staticAssets || createStaticAssets(PUBLIC_DIR, { production: c.env.NODE_ENV === 'production', logger: c.logger, decorateHtml: seo ? seo.decorate : null });
   if (c.env.NODE_ENV === 'production') assets.warmUp();
   app.use(assets.middleware); // HTML/CSS/JS: nén gọn + tự gắn mã phiên bản + cache 1 năm
   app.use(express.static(PUBLIC_DIR, {

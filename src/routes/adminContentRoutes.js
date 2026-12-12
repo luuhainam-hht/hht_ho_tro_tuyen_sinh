@@ -12,6 +12,7 @@ const express = require('express');
 const v = require('../utils/validate');
 const ah = require('../utils/asyncHandler');
 const { requirePermission } = require('../middleware/auth');
+const { HttpError } = require('../utils/httpError');
 
 const ctx = (req) => ({ actor: req.user, ip: req.ip });
 
@@ -86,10 +87,17 @@ function adminConsultRoutes({ consultService, configService }) {
   return r;
 }
 
-function adminReportRoutes({ analyticsService }) {
+function adminReportRoutes({ analyticsService, weeklyReport, healthMonitor }) {
   const r = express.Router();
   r.use(requirePermission('LEADER_REPORT'));
   r.get('/leader', ah(async (req, res) => res.json(await analyticsService.leaderReport({ from: v.date(req.query, 'from'), to: v.date(req.query, 'to') }))));
+  // Báo cáo tuần: xem trước nội dung và gửi ngay qua Telegram (ngoài lịch tự gửi sáng thứ Hai).
+  r.get('/weekly', ah(async (_req, res) => res.json({ ...(await weeklyReport.compose()), channels: healthMonitor.channels() })));
+  r.post('/weekly/send', ah(async (_req, res) => {
+    if (!healthMonitor.channels().length) throw new HttpError(409, 'Chưa cấu hình kênh Telegram/webhook (ALERT_TELEGRAM_BOT_TOKEN, ALERT_TELEGRAM_CHAT_ID)');
+    const msg = await weeklyReport.compose();
+    res.json({ ...msg, results: await healthMonitor.notify(msg.text) });
+  }));
   return r;
 }
 

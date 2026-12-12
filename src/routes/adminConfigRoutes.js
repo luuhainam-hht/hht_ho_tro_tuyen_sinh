@@ -6,6 +6,9 @@ const { requirePermission } = require('../middleware/auth');
 const auditRepository = require('../repositories/auditRepository');
 const jobRepository = require('../repositories/jobRepository');
 
+const { templateData } = require('../utils/templateData');
+const { HttpError } = require('../utils/httpError');
+
 module.exports = function adminConfigRoutes({ db, configService, llm, healthMonitor, zalo }) {
   const r = express.Router();
   r.use(requirePermission('CONFIG'));
@@ -103,5 +106,63 @@ module.exports = function adminConfigRoutes({ db, configService, llm, healthMoni
       res.status(400).json({ error: err.message });
     }
   }));
+  // ----- Các loại tin Zalo khác ngoài OTP (mẫu ZNS/ZBS đã duyệt): xem, sửa, gửi thử -----
+  r.get('/zalo/templates', ah(async (_req, res) => {
+    res.json({
+      ready: (await zalo.status()).ready,
+      items: ZALO_KINDS.map((k) => ({ ...k, sample: undefined, templateId: configService.getOr(k.idKey, ''), data: configService.getOr(k.dataKey, ''), vars: Object.keys(k.sample) })),
+    });
+  }));
+  r.put('/zalo/templates', ah(async (req, res) => {
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    let changed = 0;
+    for (const it of items) {
+      const k = ZALO_KINDS.find((x) => x.kind === it.kind);
+      if (!k) continue;
+      const id = String(it.templateId ?? '').trim();
+      if (id && !/^\d{1,20}$/.test(id)) throw new HttpError(400, `${k.label}: mã mẫu tin chỉ gồm chữ số`);
+      const data = String(it.data ?? '').trim();
+      if (data) {
+        let obj;
+        try { obj = JSON.parse(data); } catch { throw new HttpError(400, `${k.label}: tham số phải là JSON hợp lệ, vd {"customer_name":"{name}"}`); }
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new HttpError(400, `${k.label}: tham số phải là một đối tượng JSON`);
+      }
+      for (const [key, val] of [[k.idKey, id], [k.dataKey, data]]) {
+        if (val === configService.getOr(key, '')) continue;
+        await configService.update(key, val, { actorId: req.user.id, ip: req.ip, reason: 'Khung Tin nhắn Zalo' });
+        changed += 1;
+      }
+    }
+    res.json({ changed });
+  }));
+  r.post('/zalo/templates/test', ah(async (req, res) => {
+    const k = ZALO_KINDS.find((x) => x.kind === req.body?.kind);
+    if (!k) throw new HttpError(400, 'Loại tin không hợp lệ');
+    const phone = v.phone(req.body, 'phone', { required: true });
+    const id = configService.getOr(k.idKey, '');
+    if (!id) throw new HttpError(409, `Chưa nhập mã mẫu tin cho "${k.label}"`);
+    const data = templateData(configService.getOr(k.dataKey, ''), { ...k.sample, hotline: configService.getOr('HOTLINE', '') });
+    try {
+      const out = await zalo.sendTemplate(phone, id, data, { purpose: `gửi thử: ${k.label}` });
+      await auditRepository.insert(db, { actorId: req.user.id, action: 'ZALO_TEST', targetType: 'SYSTEM', targetId: k.kind, ip: req.ip, payload: { ok: true } });
+      res.json({ ok: true, data, msgId: out?.msgId });
+    } catch (err) {
+      await auditRepository.insert(db, { actorId: req.user.id, action: 'ZALO_TEST', targetType: 'SYSTEM', targetId: k.kind, ip: req.ip, payload: { ok: false, error: err.message.slice(0, 200) } });
+      res.status(400).json({ error: err.message, data });
+    }
+  }));
   return r;
 };
+
+/** Các loại tin Zalo theo mẫu (ngoài OTP). sample = giá trị mẫu dùng khi "Gửi thử" và để liệt kê biến dùng được. */
+const ZALO_KINDS = [
+  { kind: 'REMIND', label: 'Nhắc lịch hẹn nộp hồ sơ', when: 'Chiều hôm trước ngày hẹn (theo Kênh nhắc lịch)', idKey: 'ZALO_ZNS_REMIND_TEMPLATE_ID', dataKey: 'ZALO_ZNS_REMIND_DATA',
+    sample: { name: 'Nguyễn Văn A', code: 'HEN-TEST', date: '15/03/2027', time: '08:30', end: '09:00', address: 'Cơ sở 1' } },
+  { kind: 'STATUS', label: 'Báo trạng thái đăng ký xét tuyển', when: 'Khi cán bộ đổi trạng thái (Đã liên hệ / Đã xác nhận / Đã hủy)', idKey: 'ZALO_ZNS_STATUS_TEMPLATE_ID', dataKey: 'ZALO_ZNS_STATUS_DATA',
+    sample: { name: 'Nguyễn Văn A', code: 'DK-TEST-0001', status: 'Đã xác nhận' } },
+  { kind: 'EVENT', label: 'Nhắc Ngày hội / tham quan Trường', when: 'Chiều hôm trước sự kiện', idKey: 'ZALO_ZNS_EVENT_TEMPLATE_ID', dataKey: 'ZALO_ZNS_EVENT_DATA',
+    sample: { name: 'Nguyễn Văn A', title: 'Ngày hội tư vấn tuyển sinh', date: '20/03/2027', time: '08:00', location: 'Hội trường A' } },
+  { kind: 'CAMPAIGN', label: 'Gửi hàng loạt (Thí sinh tiềm năng)', when: 'Khi Phòng Tuyển sinh bấm "Gửi Zalo" ở tab Thí sinh tiềm năng', idKey: 'ZALO_ZNS_CAMPAIGN_TEMPLATE_ID', dataKey: 'ZALO_ZNS_CAMPAIGN_DATA',
+    sample: { name: 'Nguyễn Văn A', major: 'Công nghệ thông tin' } },
+];
+module.exports.ZALO_KINDS = ZALO_KINDS;

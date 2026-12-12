@@ -19,6 +19,8 @@
     }
     const host = $('#roadmap');
     hhtRoadmap.render(host, data, education);
+    host.append(el('div', { class: 'btn-row mt-s no-print' }, el('button', { class: 'btn btn--sm', type: 'button', 'data-action': 'roadmap-png',
+      'data-sub': `${hhtRoadmap.EDU[education]}${data.major ? ` · Ngành ${data.major.name}` : ''}` }, '⬇ Lưu sơ đồ thành ảnh (gửi Zalo cho bố mẹ)')));
     if (data.major) {
       host.append(el('div', { class: 'btn-row mt-m' },
         el('a', { class: 'btn btn--sm', href: `/nganh-chi-tiet.html?code=${encodeURIComponent(data.major.code)}` }, `Xem chi tiết ngành ${data.major.name}`),
@@ -31,7 +33,10 @@
   if (p.get('education') && form.education.querySelector(`option[value="${p.get('education')}"]`)) form.education.value = p.get('education');
   if (p.get('major')) form.major.append(el('option', { value: p.get('major'), selected: true }, 'Đang tải…'));
   form.addEventListener('change', () => load().catch((e) => toast(e.message, 'error')));
-  actionDelegate.register({ 'roadmap-filter': () => load().catch((e) => toast(e.message, 'error')) });
+  actionDelegate.register({
+    'roadmap-filter': () => load().catch((e) => toast(e.message, 'error')),
+    async 'roadmap-png'(b) { try { await hhtRoadmap.toPng($('#roadmap'), { subtitle: b.dataset.sub }); toast('Đã lưu ảnh sơ đồ', 'ok'); } catch (e) { toast(e.message, 'error'); } },
+  });
   load().then(() => {
     // bỏ option tạm khi đã có danh sách thật
     const tmp = [...form.major.options].filter((o) => o.textContent === 'Đang tải…');

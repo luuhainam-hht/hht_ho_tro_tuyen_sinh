@@ -157,6 +157,20 @@ const CONFIG_DEFAULTS = [
   C('SMS_GATEWAY_URL', '', 'STRING', 'Địa chỉ cổng SMS', 'URL gọi nhà cung cấp SMS (eSMS, SpeedSMS, Viettel…). Dùng {phone} {message} {apiKey} {secretKey}; khóa đặt trong .env (SMS_API_KEY, SMS_SECRET_KEY, SMS_GATEWAY_AUTH)'),
   C('SMS_GATEWAY_METHOD', 'GET', 'STRING', 'Phương thức gọi cổng SMS', 'GET hoặc POST'),
   C('SMS_GATEWAY_BODY', '', 'STRING', 'Nội dung gửi cổng SMS (POST)', 'Mẫu JSON khi dùng POST, vd {"to":"{phone}","content":"{message}"}; để trống nếu dùng GET'),
+  // --- Thí sinh tiềm năng, đăng ký xét tuyển, sự kiện, sao lưu, báo cáo tuần ---
+  C('PROSPECT_HIGH_SCORE', 8, 'NUMBER', 'Điểm "tiềm năng cao"', 'Thí sinh khai điểm học tập (thang 10) từ mức này trở lên được gắn nhãn Tiềm năng cao', { min: 0, max: 10, isPublic: true }),
+  C('PROSPECT_GOOD_SCORE', 6.5, 'NUMBER', 'Điểm "tiềm năng khá"', 'Từ mức này đến dưới mức "tiềm năng cao" được gắn nhãn Khá', { min: 0, max: 10, isPublic: true }),
+  C('ZALO_ZNS_STATUS_TEMPLATE_ID', '', 'STRING', 'Mã mẫu tin Zalo báo trạng thái đăng ký', 'Mẫu ZNS đã duyệt dùng khi cán bộ đổi trạng thái đăng ký xét tuyển (Đã liên hệ/Đã xác nhận/Đã hủy). Để trống = không gửi'),
+  C('ZALO_ZNS_STATUS_DATA', '{"customer_name":"{name}","register_code":"{code}","status":"{status}"}', 'STRING', 'Tham số mẫu Zalo báo trạng thái (JSON)', 'Dùng được {name} {code} {status} {hotline}'),
+  C('ZALO_ZNS_CAMPAIGN_TEMPLATE_ID', '', 'STRING', 'Mã mẫu tin Zalo gửi hàng loạt', 'Mẫu ZNS đã duyệt dùng ở tab Thí sinh tiềm năng › Gửi Zalo hàng loạt. Để trống = tắt chức năng'),
+  C('ZALO_ZNS_CAMPAIGN_DATA', '{"customer_name":"{name}"}', 'STRING', 'Tham số mẫu Zalo gửi hàng loạt (JSON)', 'Dùng được {name} {major} {hotline}'),
+  C('CAMPAIGN_MAX_PER_SEND', 200, 'INT', 'Số tin tối đa mỗi lần gửi hàng loạt', 'Chặn gửi nhầm quá nhiều tin tốn phí', { min: 1, max: 2000 }),
+  C('EVENT_REMIND_ENABLED', true, 'BOOL', 'Nhắc lịch sự kiện hôm trước', 'Gửi tin nhắc (Zalo/SMS theo Kênh nhắc lịch) cho người đã đăng ký Ngày hội/tham quan, vào giờ gửi tin nhắc hôm trước'),
+  C('ZALO_ZNS_EVENT_TEMPLATE_ID', '', 'STRING', 'Mã mẫu tin Zalo nhắc sự kiện', 'Mẫu ZNS đã duyệt để nhắc Ngày hội tư vấn/tham quan. Để trống = nhắc bằng SMS'),
+  C('ZALO_ZNS_EVENT_DATA', '{"customer_name":"{name}","event_name":"{title}","date":"{date}","time":"{time}"}', 'STRING', 'Tham số mẫu Zalo nhắc sự kiện (JSON)', 'Dùng được {name} {title} {date} {time} {location} {hotline}'),
+  C('SMS_EVENT_TEMPLATE', 'HHT Tuyen sinh: nhac ban tham du {title} luc {time} ngay {date} tai {location}. Hotline {hotline}.', 'STRING', 'Nội dung SMS nhắc sự kiện', 'Không dấu. Dùng được {name} {title} {date} {time} {location} {hotline}'),
+  C('BACKUP_TELEGRAM_ENABLED', true, 'BOOL', 'Gửi bản sao lưu hằng đêm qua Telegram', 'Mỗi đêm (khoảng 2h30) nén toàn bộ dữ liệu và gửi file vào nhóm Telegram cảnh báo. Cần ALERT_TELEGRAM_BOT_TOKEN và ALERT_TELEGRAM_CHAT_ID'),
+  C('WEEKLY_REPORT_ENABLED', true, 'BOOL', 'Báo cáo tuần qua Telegram', 'Sáng thứ Hai (khoảng 7h) gửi số liệu tuần trước: đăng ký, lịch hẹn, câu hỏi chờ, nguồn thí sinh'),
   C('SMS_MESSAGE_TEMPLATE', 'Ma xac thuc dat lich nop ho so HHT: {code}. Hieu luc {minutes} phut. Khong chia se ma nay.', 'STRING', 'Mẫu tin nhắn OTP', 'Viết không dấu để tin không bị tách; {code} = mã, {minutes} = số phút hiệu lực'),
 ];
 

@@ -137,6 +137,28 @@
     });
   }
 
+  const NAV_GROUPS = [
+    ['Tổng quan', ['dashboard', 'leader']],
+    ['Thí sinh', ['handoff', 'registrations', 'prospects', 'appointments', 'events']],
+    ['Tư vấn', ['consult', 'contact-cards']],
+    ['Nội dung tuyển sinh', ['majors', 'admission-info', 'fees', 'roadmap', 'news', 'faq', 'survey', 'recommend', 'kb']],
+    ['Dữ liệu & hệ thống', ['import', 'archive', 'staff', 'ai', 'system', 'audit']],
+  ];
+  const dirty = new Set();
+  let publicCfg = {};
+  // Đóng/tải lại trang khi còn thay đổi chưa lưu: trình duyệt hỏi lại.
+  window.addEventListener('beforeunload', (e) => { if (window.admin?.isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+  // Form nào cán bộ đã gõ vào (trừ ô lọc/tìm kiếm) coi là "chưa lưu" cho tới khi gửi đi hoặc tab tải lại.
+  document.addEventListener('input', (e) => {
+    const f = e.target.closest?.('#tab form');
+    if (f && !f.classList.contains('toolbar') && !f.hasAttribute('data-no-dirty') && !e.target.closest('[role="search"]')) f.dataset.dirty = '1';
+  });
+  document.addEventListener('submit', (e) => { if (e.target.dataset) delete e.target.dataset.dirty; }, true);
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('button[data-action]');
+    if (b && /save|apply|luu|cancel|reset/i.test(b.dataset.action)) { const f = b.closest('form'); if (f) delete f.dataset.dirty; }
+  }, true);
+
   const admin = {
     user: () => user,
     can: (perm) => Boolean(user && Array.isArray(user.permissions) && user.permissions.includes(perm)),
@@ -146,6 +168,12 @@
     async show(id) {
       const tab = tabs.find((t) => t.id === id && admin.can(t.perm)) || tabs.find((t) => admin.can(t.perm));
       if (!tab) return;
+      // Đang có thay đổi chưa lưu (kéo ô sơ đồ, sửa ngành, bảng nhập liệu…): hỏi trước khi rời tab.
+      if (current && tab.id !== current.id && admin.isDirty()) {
+        const ok = await confirmDialog('Bạn có thay đổi chưa lưu ở tab này. Rời tab sẽ mất các thay đổi đó. Vẫn rời tab?', { okText: 'Rời tab', danger: true });
+        if (!ok) return;
+        dirty.clear();
+      }
       current = tab;
       try { sessionStorage.setItem('hht.adminTab', tab.id); } catch { /* bỏ qua */ }
       $$('#admin-nav button').forEach((b) => (b.dataset.tab === tab.id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
@@ -154,7 +182,19 @@
       root.replaceChildren(el('p', { class: 'muted' }, 'Đang tải…'));
       try { await tab.render(root); } catch (e) { root.replaceChildren(el('p', { class: 'note note--stop' }, e.message)); }
     },
-    reload() { return current ? admin.show(current.id) : Promise.resolve(); },
+    reload() { dirty.clear(); return current ? admin.show(current.id) : Promise.resolve(); },
+    /** Đánh dấu có thay đổi chưa lưu (key tùy ý, vd 'roadmap-layout'); markClean khi đã lưu/hủy. */
+    markDirty(key) { dirty.add(key); },
+    markClean(key) { if (key) dirty.delete(key); else dirty.clear(); },
+    isDirty: () => dirty.size > 0 || $$('form[data-dirty="1"]').length > 0,
+    /** Nhãn tiềm năng theo điểm học tập (ngưỡng ở Cấu hình: PROSPECT_HIGH_SCORE / PROSPECT_GOOD_SCORE). */
+    potential(score) {
+      if (score === null || score === undefined || score === '') return null;
+      const n = Number(score);
+      const hi = Number(publicCfg.PROSPECT_HIGH_SCORE ?? 8); const good = Number(publicCfg.PROSPECT_GOOD_SCORE ?? 6.5);
+      const [label, cls] = n >= hi ? ['Tiềm năng cao', 'badge--go'] : n >= good ? ['Khá', 'badge--info'] : ['Cần tư vấn thêm', 'badge--warn'];
+      return el('span', { class: `badge ${cls}`, title: `Điểm học tập ${n}/10` }, `${label} · ${n}`);
+    },
     setBadge(id, n) { const b = $(`#admin-nav [data-tab="${id}"] .badge`); if (b) { b.textContent = n ? String(n) : ''; b.classList.toggle('hidden', !n); } },
     onRefresh(id, fn) { refreshers.set(id, fn); },
     table(headers, rows, empty = 'Chưa có dữ liệu') {
@@ -169,6 +209,54 @@
         .formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
       return `${p.hour}:${p.minute} ${p.day}/${p.month}/${p.year}`;
     },
+    /**
+     * Danh sách nhắn tay (khi chưa có/không dùng tin Zalo tự động): một mẫu tin có biến {name}…, mỗi người một dòng với
+     * nút Chép tin / Mở Zalo / Gọi / Đã nhắn. Mẫu tin nhớ theo trình duyệt (storeKey).
+     */
+    manualList({ storeKey, intro, template, items, onDone, doneLabel = 'Đã nhắn' }) {
+      let tpl = template;
+      try { tpl = localStorage.getItem(`hht.tpl.${storeKey}`) || template; } catch { /* bỏ qua */ }
+      const fill = (t, vars) => String(t).replace(/\{(\w+)\}/g, (m, k) => (vars[k] ?? m));
+      const ta = el('textarea', { rows: '3', maxlength: '1000', 'aria-label': 'Mẫu tin nhắn' }, tpl);
+      const rows = items.map((it) => {
+        const preview = el('div', { class: 'small manual-msg' }, fill(tpl, it.vars));
+        const done = el('button', { type: 'button', class: 'btn btn--sm btn--primary' }, it.done ? `✓ ${doneLabel}` : doneLabel);
+        if (it.done) done.disabled = true;
+        const copy = el('button', { type: 'button', class: 'btn btn--sm' }, 'Chép tin');
+        copy.addEventListener('click', async () => {
+          const text = fill(ta.value, it.vars);
+          try { await navigator.clipboard.writeText(text); toast('Đã chép – dán vào Zalo', 'ok'); } catch { window.prompt('Chép tin nhắn:', text); }
+        });
+        done.addEventListener('click', async () => {
+          done.disabled = true;
+          try { await onDone?.(it); done.textContent = `✓ ${doneLabel}`; row.classList.add('is-done'); } catch (e) { toast(e.message, 'error'); done.disabled = false; }
+        });
+        const row = el('li', { class: `manual-row${it.done ? ' is-done' : ''}` },
+          el('div', {}, el('strong', {}, it.name || it.phone), ' ', el('span', { class: 'small muted' }, it.phone), it.sub ? el('div', { class: 'tiny muted' }, it.sub) : null, preview),
+          el('div', { class: 'btn-row' }, copy,
+            el('a', { class: 'btn btn--sm', href: `https://zalo.me/${it.phone}`, target: '_blank', rel: 'noopener' }, 'Mở Zalo'),
+            el('a', { class: 'btn btn--sm', href: `tel:${it.phone}` }, 'Gọi'), done));
+        row._preview = preview; row._vars = it.vars;
+        return row;
+      });
+      ta.addEventListener('input', () => {
+        try { localStorage.setItem(`hht.tpl.${storeKey}`, ta.value); } catch { /* bỏ qua */ }
+        rows.forEach((r) => { r._preview.textContent = fill(ta.value, r._vars); });
+      });
+      return el('div', { class: 'manual-list' },
+        intro ? el('p', { class: 'small muted' }, intro) : null,
+        el('label', {}, 'Mẫu tin (dùng được ', Object.keys(items[0]?.vars || {}).map((k) => `{${k}}`).join(' '), ')', ta),
+        items.length ? el('ol', { class: 'manual-rows' }, rows) : el('p', { class: 'muted' }, 'Không có ai trong danh sách.'));
+    },
+    /** Tải file từ API có xác thực (Excel, CSV, sao lưu…). */
+    async download(path, name) {
+      const res = await apiClient.raw('GET', path);
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const a = el('a', { href: URL.createObjectURL(blob), download: (/filename="([^"]+)"/.exec(cd) || [])[1] || name });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    },
     policy: () => policy,
     configField, saveConfigs, passwordInput, randomPassword, formDialog, MODEL_SUGGESTIONS,
     /** Tải danh sách tham số một lần cho các tab cài đặt. */
@@ -181,13 +269,22 @@
 
   async function startApp(u) {
     user = u;
+    try { publicCfg = (await apiClient.get('/api/meta')).config || {}; } catch { /* dùng ngưỡng mặc định */ }
     ['#login', '#change-password', '#twofa-login', '#twofa-setup'].forEach((id) => $(id).classList.add('hidden'));
     $('#app').classList.remove('hidden');
     $('#who').textContent = `${u.fullName} · ${ROLE_LABEL[u.role] || u.role}${u.faculty ? ` – Khoa ${u.faculty}` : ''}`;
-    $('#admin-nav').replaceChildren(...tabs.filter((t) => admin.can(t.perm)).map((t) => el('button', { type: 'button', 'data-action': 'tab', 'data-tab': t.id }, t.title, el('span', { class: 'badge hidden' }))));
+    // Menu chia nhóm; mỗi vai trò chỉ thấy tab mình có quyền, nhóm trống thì ẩn. Tab không có trong NAV_GROUPS rơi vào nhóm cuối.
+    const mine = tabs.filter((t) => admin.can(t.perm));
+    const placed = new Set();
+    const navBtn = (t) => { placed.add(t.id); return el('button', { type: 'button', 'data-action': 'tab', 'data-tab': t.id }, t.title, el('span', { class: 'badge hidden' })); };
+    const groups = NAV_GROUPS.map(([title, ids]) => [title, ids.map((id) => mine.find((t) => t.id === id)).filter(Boolean)]);
+    groups[groups.length - 1][1].push(...mine.filter((t) => !NAV_GROUPS.some(([, ids]) => ids.includes(t.id))));
+    $('#admin-nav').replaceChildren(...groups.filter(([, list]) => list.length).flatMap(([title, list]) => [
+      groups.filter(([, l]) => l.length).length > 1 ? el('p', { class: 'admin-nav__group', role: 'presentation' }, title) : null,
+      ...list.map(navBtn)].filter(Boolean)));
     let saved = null;
     try { saved = sessionStorage.getItem('hht.adminTab'); } catch { /* */ }
-    await admin.show(saved || tabs[0].id);
+    await admin.show(saved || [...placed][0] || tabs[0].id);
     const ws = createWsClient({ getToken: () => apiClient.getToken() });
     ws.on('STATUS', ({ connected }) => { $('#ws-status').textContent = connected ? 'Trực tuyến' : 'Mất kết nối'; $('#ws-status').className = `badge ${connected ? 'badge--go' : 'badge--stop'}`; });
     ws.on('*', (payload, type) => {

@@ -10,7 +10,7 @@
   const STATUS = { PENDING: ['Chờ duyệt', 'badge--warn'], PARTIAL: ['Đã nạp một phần', 'badge--wait'], APPLIED: ['Đã nạp', 'badge--go'] };
   const SOURCE = { FILE: 'Tệp', PASTE: 'Bảng dán', COMMAND: 'Yêu cầu bằng lời' };
   // Trường riêng từng dòng – không đưa vào "Giá trị chung cho cả bảng".
-  const ROW_ONLY = { MAJOR: ['code', 'name', 'description', 'internalNote', 'tuition'], FEE: ['title', 'amount', 'amountText'], FAQ: ['question', 'answer'] };
+  const ROW_ONLY = { MAJOR: ['code', 'name', 'description', 'internalNote', 'tuition'], FEE: ['title', 'amount', 'amountText'], FAQ: ['question', 'answer'], SCHEDULE: ['title', 'dateFrom', 'dateTo', 'detail'], DOC: ['title', 'detail', 'quantity'], CONSULTANT: ['fullName', 'phone', 'zaloPhone', 'email', 'intro'] };
   const FILTERS = [['ALL', 'Tất cả', 'total'], ['CREATE', 'Thêm mới', 'CREATE'], ['UPDATE', 'Cập nhật', 'UPDATE'], ['REVIEW', 'Cần xem lại (vàng)', 'REVIEW'],
     ['ERROR', 'Lỗi', 'ERROR'], ['SAME', 'Không đổi', 'SAME'], ['APPLIED', 'Đã nạp', 'APPLIED']];
   let view = { filter: 'ALL', q: '', editing: null, mode: 'file' };
@@ -34,8 +34,8 @@
     const modeBtn = (m, label) => el('button', { type: 'button', class: `chip${view.mode === m ? ' is-on' : ''}`, 'aria-pressed': String(view.mode === m), 'data-action': 'imp-mode', 'data-mode': m }, label);
     const forms = {
       file: el('form', { class: 'form', 'data-action': 'imp-upload' },
-        el('label', {}, 'File Excel (.xlsx) hoặc CSV, tối đa 5 MB', el('input', { type: 'file', name: 'file', accept: '.xlsx,.csv,.tsv', required: true })),
-        el('p', { class: 'hint' }, 'Một file có thể có nhiều trang (sheet): mỗi trang được nhận dạng riêng – Ngành học, Kinh phí nhập học hoặc Hỏi đáp.'),
+        el('label', {}, 'File Excel (.xlsx), CSV, Word (.docx) hoặc PDF, tối đa 5 MB', el('input', { type: 'file', name: 'file', accept: '.xlsx,.csv,.tsv,.docx,.pdf', required: true })),
+        el('p', { class: 'hint' }, 'Mỗi trang (sheet) hoặc mỗi bảng trong file Word được nhận dạng riêng: Ngành học, Kinh phí, Hỏi đáp, Lịch tuyển sinh, Hồ sơ cần nộp, Đội ngũ tư vấn. Word/PDF không có bảng: AI đọc văn bản và trích thành các dòng (cần khóa AI).'),
         el('div', { class: 'btn-row' }, el('button', { type: 'submit', class: 'btn btn--primary' }, 'Tải lên và xem trước'))),
       paste: el('form', { class: 'form', 'data-action': 'imp-paste' },
         el('label', {}, 'Dán bảng (chép từ Excel/Google Sheets, gồm cả dòng tiêu đề)', el('textarea', { name: 'text', rows: '7', required: true, placeholder: 'Mã ngành\tTên ngành\tKhoa\tHệ\tHọc phí/tháng\n6520263\tCơ điện tử\tKỹ thuật Điện – Điện tử\tTC, CĐ\t2,1 - 2,5 triệu' })),

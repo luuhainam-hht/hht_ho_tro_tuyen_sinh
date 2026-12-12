@@ -14,7 +14,7 @@
   let levels = [];
   const state = {
     step: 0,
-    contact: { fullName: '', phone: '', email: '', address: '' },
+    contact: { fullName: '', phone: '', email: '', address: '', score: '' },
     wishes: [{ majorCode: '', level: '' }],
     consent: false,
     otp: { phone: null, token: null, sentAt: 0, wait: 60, demo: null, channel: null },
@@ -57,6 +57,7 @@
         el('label', {}, el('span', {}, 'Email ', el('span', { class: 'hint' }, '(không bắt buộc)')), el('input', { name: 'email', type: 'email', maxlength: '254', autocomplete: 'email', value: c.email }))),
       el('label', {}, el('span', {}, 'Địa chỉ thường trú ', el('span', { class: 'hint' }, '(không bắt buộc)')),
         el('input', { name: 'address', maxlength: '300', autocomplete: 'street-address', value: c.address, placeholder: 'Số nhà, thôn/xóm, xã/phường, tỉnh/thành phố' })),
+      hht.scoreField('score', c.score),
       el('div', { class: 'btn-row' }, el('button', { type: 'submit', class: 'btn btn--primary' }, 'Tiếp tục')));
     form.addEventListener('input', () => { Object.assign(state.contact, Object.fromEntries(new FormData(form))); saveDraft(); });
     root.replaceChildren(form);
@@ -110,11 +111,11 @@
     const phone = normPhone(state.contact.phone);
     if (state.otp.token && state.otp.phone === phone) return el('div', { class: 'otp-box otp-box--ok', id: 'otp-box' }, el('strong', {}, '✓ Số điện thoại đã được xác thực'), el('span', { class: 'small muted' }, ` (${phone})`));
     const sent = state.otp.phone === phone;
-    const zalo = cfg.OTP_MODE === 'ZALO' || cfg.OTP_MODE === 'ZALO_SMS';
     return el('div', { class: 'otp-box', id: 'otp-box' },
       el('p', { class: 'small mb-0' }, el('strong', {}, 'Xác thực số điện thoại: '),
-        sent ? (state.otp.channel === 'ZALO' ? `mã 6 số đã gửi qua Zalo tới ${phone} – mở Zalo để xem tin của Trường.` : `mã 6 số đã gửi tới ${phone}.`)
-          : (zalo ? 'bấm "Gửi mã OTP" để nhận mã qua Zalo.' : 'bấm "Gửi mã OTP" để nhận mã qua tin nhắn.')),
+        sent ? (state.otp.channel === 'ZALO' ? `mã 6 số đã gửi qua Zalo tới ${phone} – mở Zalo để xem tin của Trường.` : state.otp.channel === 'SMS' ? `mã 6 số đã gửi bằng tin nhắn SMS tới ${phone}.` : `mã 6 số đã tạo cho ${phone}.`)
+          : 'chọn kênh nhận mã rồi bấm "Gửi mã OTP".'),
+      hht.otpChannel.picker(cfg.OTP_MODE),
       state.otp.demo && sent ? el('p', { class: 'note small mb-0' }, 'Chế độ chạy thử (chưa kết nối nhà mạng) – mã của bạn: ', el('strong', {}, state.otp.demo)) : null,
       el('div', { class: 'otp-row' },
         el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'otp-send', id: 'otp-send' }, sent ? 'Gửi lại mã' : 'Gửi mã OTP'),
@@ -148,6 +149,7 @@
         el('dt', {}, 'Số điện thoại'), el('dd', {}, normPhone(c.phone)),
         c.email ? [el('dt', {}, 'Email'), el('dd', {}, c.email)] : null,
         c.address ? [el('dt', {}, 'Địa chỉ'), el('dd', {}, c.address)] : null,
+        hht.readScore(c.score) !== null ? [el('dt', {}, 'Điểm học tập'), el('dd', {}, String(hht.readScore(c.score)))] : null,
         el('dt', {}, 'Nguyện vọng'), el('dd', {}, el('ol', { class: 'mb-0' }, wishes.map((w) => el('li', {}, wishLabel(w)))))),
       el('p', { class: 'small' }, el('button', { type: 'button', class: 'btn btn--sm btn--ghost', 'data-action': 'goto', 'data-step': '0' }, 'Sửa thông tin'), ' ',
         el('button', { type: 'button', class: 'btn btn--sm btn--ghost', 'data-action': 'goto', 'data-step': '1' }, 'Sửa nguyện vọng')),
@@ -169,7 +171,8 @@
       el('h3', {}, 'Nguyện vọng đã gửi'), el('ol', {}, r.wishes.map((w) => el('li', {}, `${w.majorName}${w.levelName ? ` – ${w.levelName}` : ''}`))),
       el('h3', {}, 'Tiếp theo'),
       el('ol', {}, el('li', {}, 'Cán bộ Trung tâm Tuyển sinh gọi điện xác nhận trong giờ hành chính.'),
-        el('li', {}, 'Em chuẩn bị hồ sơ theo danh mục và đặt lịch mang hồ sơ gốc tới Trường.')),
+        el('li', {}, 'Em chuẩn bị hồ sơ theo danh mục và đặt lịch mang hồ sơ gốc tới Trường.'),
+        el('li', {}, 'Xem lại trạng thái bất cứ lúc nào ở mục "Tra cứu trạng thái đăng ký" cuối trang này (cần mã đăng ký và số điện thoại).')),
       el('div', { class: 'btn-row' },
         el('a', { class: 'btn btn--primary', href: `/dat-lich.html?major=${encodeURIComponent(r.wishes[0]?.majorCode || '')}` }, 'Đặt lịch nộp hồ sơ'),
         el('a', { class: 'btn', href: '/ho-so.html' }, 'Xem hồ sơ cần chuẩn bị'))));
@@ -190,6 +193,7 @@
       if (miss.length) { toast(`Vui lòng nhập ${miss.join(', ')}`, 'error'); return; }
       if (!phoneOk(c.phone)) { toast('Số điện thoại chưa đúng (10 số, bắt đầu bằng 0)', 'error'); form.phone.focus(); return; }
       if (c.email && !form.email.checkValidity()) { toast('Email chưa đúng định dạng', 'error'); form.email.focus(); return; }
+      if (Number.isNaN(hht.readScore(c.score))) { toast('Điểm học tập nhập từ 0 đến 10 (ví dụ 7.5), hoặc để trống', 'error'); form.score.focus(); return; }
       saveDraft(); state.step = 1; render();
     },
     step2() {
@@ -208,9 +212,9 @@
       const phone = normPhone(state.contact.phone);
       b.disabled = true;
       try {
-        const r = await apiClient.post('/api/appointments/otp/send', { phone });
+        const r = await apiClient.post('/api/appointments/otp/send', { phone, channel: hht.otpChannel.get(cfg.OTP_MODE) });
         state.otp = { phone, token: null, sentAt: Date.now(), wait: r.resendAfterSeconds || 60, demo: r.demoCode || null, channel: r.channel || null };
-        toast(r.demoCode ? `Chế độ chạy thử – mã OTP: ${r.demoCode}` : r.channel === 'ZALO' ? 'Đã gửi mã qua Zalo – mở Zalo để xem' : 'Đã gửi mã OTP qua tin nhắn', 'ok');
+        toast(r.demoCode ? `Chế độ chạy thử (giả lập ${r.requested === 'SMS' ? 'SMS' : 'Zalo'}) – mã OTP: ${r.demoCode}` : r.channel === 'ZALO' ? 'Đã gửi mã qua Zalo – mở Zalo để xem' : 'Đã gửi mã OTP qua tin nhắn', 'ok');
         refreshOtp(); $('#otp-code')?.focus();
       } catch (e) {
         toast(e.message, 'error'); b.disabled = false;
@@ -234,7 +238,7 @@
       const btn = form.querySelector('button[type="submit"]'); btn.disabled = true;
       try {
         const r = await apiClient.post('/api/registrations', {
-          fullName: state.contact.fullName, phone, email: state.contact.email || null, address: state.contact.address || null,
+          fullName: state.contact.fullName, phone, email: state.contact.email || null, address: state.contact.address || null, academicScore: hht.readScore(state.contact.score),
           wishes: state.wishes.map((w) => ({ majorCode: w.majorCode, level: w.level || null })),
           consent: true, otpToken: verified ? state.otp.token : null,
         });
@@ -246,7 +250,46 @@
     },
   });
 
+  // ----- Tra cứu trạng thái (mã + SĐT) -----
+  const STEP_ORDER = ['NEW', 'CONTACTED', 'CONFIRMED'];
+  function lookupForm() {
+    const box = $('#reg-lookup');
+    if (!box) return;
+    let last = '';
+    try { last = localStorage.getItem('hht.lastRegistration') || ''; } catch { /* bỏ qua */ }
+    const q = params().get('tra-cuu') || '';
+    const pre = q.length > 3 ? q : last;
+    box.replaceChildren(el('form', { class: 'form mt-s', 'data-action': 'reg-lookup', noValidate: true },
+      el('div', { class: 'form-grid' },
+        el('label', {}, el('span', {}, 'Mã đăng ký'), el('input', { name: 'code', class: 'upper', maxlength: '20', placeholder: 'DK-XXXX-XXXX', value: pre, autocomplete: 'off' })),
+        el('label', {}, el('span', {}, 'Số điện thoại đã đăng ký'), el('input', { name: 'phone', inputmode: 'tel', maxlength: '15', placeholder: '09xxxxxxxx', autocomplete: 'tel' }))),
+      el('div', { class: 'btn-row' }, el('button', { type: 'submit', class: 'btn btn--primary btn--sm' }, 'Tra cứu'))),
+    el('div', { id: 'reg-lookup-result' }));
+    if (params().get('tra-cuu')) $('#reg-lookup-box').open = true;
+  }
+  function lookupResult(r) {
+    const cancelled = r.status === 'CANCELLED';
+    const idx = STEP_ORDER.indexOf(r.status);
+    return el('div', { class: 'panel mt-m' },
+      el('p', { class: 'mb-0' }, `Đăng ký ${r.code}${r.name ? ` – ${r.name}` : ''}`),
+      el('p', { class: 'lede' }, 'Trạng thái: ', el('span', { class: `badge ${cancelled ? 'badge--stop' : r.status === 'CONFIRMED' ? 'badge--go' : 'badge--warn'}` }, r.statusLabel)),
+      cancelled ? el('p', { class: 'note note--stop' }, 'Đăng ký đã hủy. Nếu em vẫn muốn xét tuyển, hãy gửi đăng ký mới hoặc gọi hotline.')
+        : el('ol', { class: 'stepper' }, ['Đã gửi', 'Cán bộ đã liên hệ', 'Đã xác nhận'].map((t, i) => el('li', { class: i <= idx ? 'done' : '' }, t))),
+      el('h3', {}, 'Nguyện vọng'), el('ol', {}, (r.wishes || []).map((w) => el('li', {}, `${w.majorName}${w.levelName ? ` – ${w.levelName}` : ''}`))),
+      r.timeline?.length ? el('p', { class: 'small muted' }, 'Các mốc: ', r.timeline.map((t) => `${t.label} (${hht.fmtDate(String(t.at).slice(0, 10))})`).join(' → ')) : null,
+      r.status === 'CONFIRMED' ? el('a', { class: 'btn btn--primary', href: `/dat-lich.html?major=${encodeURIComponent(r.wishes?.[0]?.majorCode || '')}` }, 'Đặt lịch nộp hồ sơ') : null);
+  }
+  actionDelegate.register({
+    async 'reg-lookup'(f) {
+      const code = f.code.value.trim().toUpperCase(); const phone = normPhone(f.phone.value);
+      if (!code || !phoneOk(phone)) { toast('Nhập mã đăng ký và số điện thoại 10 số', 'error'); return; }
+      const btn = f.querySelector('button'); btn.disabled = true;
+      try { $('#reg-lookup-result').replaceChildren(lookupResult(await apiClient.post('/api/registrations/lookup', { code, phone }))); } catch (e) { $('#reg-lookup-result').replaceChildren(el('p', { class: 'note note--stop mt-s' }, e.message)); } finally { btn.disabled = false; }
+    },
+  });
+
   (async () => {
+    lookupForm();
     try {
       const [meta, list] = await Promise.all([hht.meta(), apiClient.get('/api/handbook/majors')]);
       cfg = meta.config || {};

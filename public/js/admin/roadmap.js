@@ -38,7 +38,7 @@
   let layoutDirty = false;
   let lastData = null;
   const markDirty = () => {
-    layoutDirty = true;
+    layoutDirty = true; admin.markDirty('roadmap-layout');
     const st = $('#rm-layout-state'); if (st) st.textContent = 'Có thay đổi chưa lưu';
   };
   function draw() {
@@ -135,7 +135,7 @@
       b.disabled = true;
       try {
         const r = await apiClient.put('/api/admin/catalog/levels/roadmap-layout', { layout });
-        layout = { ...LAYOUT_DEFAULT, ...r.layout }; layoutDirty = false;
+        layout = { ...LAYOUT_DEFAULT, ...r.layout }; layoutDirty = false; admin.markClean('roadmap-layout');
         $('#rm-layout-state').textContent = 'Đã lưu – trang Lộ trình và tab Lộ trình của ngành dùng bố cục này';
         toast('Đã lưu bố cục sơ đồ', 'ok');
       } catch (e) { toast(e.message, 'error'); } finally { b.disabled = false; }

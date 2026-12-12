@@ -226,5 +226,79 @@
     document.fonts?.ready?.then(relayout);
   }
 
-  window.hhtRoadmap = { render, build, EDU, yearsOf };
+
+  /**
+   * Lưu sơ đồ thành ảnh PNG (gửi phụ huynh qua Zalo): vẽ lại lên canvas từ vị trí thật trên màn hình –
+   * đường nối lấy từ SVG, ô lấy màu nền/viền theo CSS, chữ ngắt dòng theo độ rộng từng phần tử.
+   */
+  async function toPng(host, { title = 'Lộ trình học tập – Trường Cao đẳng Công nghệ cao Hà Nội', subtitle = '' } = {}) {
+    const wrap = host.querySelector('.rm-wrap');
+    if (!wrap) throw new Error('Chưa có sơ đồ để lưu');
+    await document.fonts?.ready;
+    const box = wrap.getBoundingClientRect();
+    const pad = 24; const head = subtitle ? 78 : 56; const foot = 34; const scale = 2;
+    const W = Math.ceil(box.width + pad * 2); const H = Math.ceil(box.height + head + foot + pad);
+    const cv = document.createElement('canvas');
+    cv.width = W * scale; cv.height = H * scale;
+    const g = cv.getContext('2d');
+    g.scale(scale, scale);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    const bodyFont = getComputedStyle(document.body).fontFamily;
+    g.fillStyle = '#c8102e'; g.font = `700 20px ${bodyFont}`; g.textBaseline = 'top'; g.fillText(title, pad, 18);
+    if (subtitle) { g.fillStyle = '#52606d'; g.font = `400 14px ${bodyFont}`; g.fillText(subtitle, pad, 46); }
+    const ox = pad - box.left; const oy = head - box.top;
+    // Đường nối
+    wrap.querySelectorAll('svg.rm-lines path').forEach((p) => {
+      const cs = getComputedStyle(p);
+      g.save(); g.translate(pad, head);
+      g.strokeStyle = cs.stroke && cs.stroke !== 'none' ? cs.stroke : '#c8102e';
+      g.lineWidth = parseFloat(cs.strokeWidth) || 2;
+      const dash = (cs.strokeDasharray || 'none') === 'none' ? [] : cs.strokeDasharray.split(/[ ,]+/).map(parseFloat).filter((x) => x > 0);
+      g.setLineDash(dash); g.globalAlpha = parseFloat(cs.opacity || '1');
+      g.stroke(new Path2D(p.getAttribute('d')));
+      g.restore();
+    });
+    const rr = (x, y, w, h, r0) => { const r = Math.max(0, Math.min(r0, w / 2, h / 2)); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+    const wrapText = (text, maxW) => {
+      const words = String(text).replace(/\s+/g, ' ').trim().split(' ');
+      const lines = []; let cur = '';
+      for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (g.measureText(t).width <= maxW || !cur) cur = t; else { lines.push(cur); cur = w; } }
+      if (cur) lines.push(cur);
+      return lines;
+    };
+    wrap.querySelectorAll('.rm-node').forEach((n) => {
+      const r = n.getBoundingClientRect(); const cs = getComputedStyle(n);
+      const x = r.left + ox; const y = r.top + oy;
+      g.fillStyle = cs.backgroundColor || '#fff'; rr(x, y, r.width, r.height, parseFloat(cs.borderTopLeftRadius) || 10); g.fill();
+      g.strokeStyle = cs.borderTopColor || '#f0b3bd'; g.lineWidth = parseFloat(cs.borderTopWidth) || 2; g.setLineDash([]); g.stroke();
+      // Phần tử lá (chỉ chứa chữ): vẽ chữ trong khung của chính nó.
+      const leaves = [...n.querySelectorAll('*')].filter((e) => e.childElementCount === 0 && e.textContent.trim() && e.getClientRects().length);
+      for (const e of leaves) {
+        const es = getComputedStyle(e); const er = e.getBoundingClientRect();
+        // Nhãn có nền riêng (vd. ô tuổi "Vào học: tuổi 17"): tô nền trước, không thì chữ trắng/nhạt bị mất.
+        const bg = es.backgroundColor;
+        if (bg && bg !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(bg)) {
+          g.fillStyle = bg; rr(er.left + ox, er.top + oy, er.width, er.height, parseFloat(es.borderTopLeftRadius) || 4); g.fill();
+        }
+        g.font = `${es.fontStyle} ${es.fontWeight} ${es.fontSize} ${es.fontFamily}`;
+        g.fillStyle = es.color; g.textBaseline = 'top';
+        const lh = parseFloat(es.lineHeight) || parseFloat(es.fontSize) * 1.35;
+        const maxW = Math.max(er.width, 20);
+        const lines = wrapText(e.textContent, maxW + 1);
+        const align = es.textAlign === 'center' || getComputedStyle(n).textAlign === 'center' ? 'center' : 'left';
+        g.textAlign = align;
+        if (e.tagName === 'LI' || e.parentElement?.tagName === 'LI') g.textAlign = 'left';
+        lines.forEach((ln, i) => g.fillText(ln, (g.textAlign === 'center' ? er.left + er.width / 2 : er.left) + ox, er.top + oy + i * lh + Math.max(0, (lh - parseFloat(es.fontSize)) / 2)));
+        g.textAlign = 'left';
+      }
+    });
+    g.fillStyle = '#7b8794'; g.font = `400 12px ${bodyFont}`; g.textBaseline = 'bottom';
+    g.fillText(`Đọc từ dưới lên · ${location.host || 'tuyển sinh HHT'} · Thông tin tham khảo, căn cứ cuối cùng là thông báo của Nhà trường`, pad, H - 12);
+    const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+    const a = el('a', { href: URL.createObjectURL(blob), download: 'lo-trinh-hoc-tap.png' });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  window.hhtRoadmap = { render, build, EDU, yearsOf, toPng };
 })();

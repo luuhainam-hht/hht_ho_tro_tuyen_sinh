@@ -50,6 +50,27 @@
 
   const MODE_VI = { DEMO: 'Chạy thử (mã hiện trên màn hình)', SMS: 'Tin nhắn SMS', ZALO: 'Tin Zalo', ZALO_SMS: 'Zalo trước, lỗi thì SMS' };
   /** Trạng thái kết nối Zalo OA, dán mã làm mới (refresh token), gửi thử mã tới một số điện thoại. */
+  const TPL_KEYS = /^ZALO_ZNS_(REMIND|STATUS|EVENT|CAMPAIGN)_(TEMPLATE_ID|DATA)$/;
+  /** Khung các loại tin Zalo theo mẫu (ngoài OTP): mã mẫu, tham số, biến dùng được, gửi thử. */
+  function templatesView(t) {
+    return el('section', { class: 'panel settings mt-m' },
+      el('h3', { class: 'mb-0' }, 'Các loại tin Zalo khác (mẫu ZNS/ZBS)'),
+      el('p', { class: 'small' }, 'Zalo chỉ cho gửi tin theo số điện thoại bằng mẫu đã đăng ký và được duyệt; mỗi loại tin một mẫu, mỗi tin tính phí. ',
+        'Đăng ký mẫu ở trang quản lý ZNS của OA, đặt tên tham số khớp cột "Tham số" (hoặc sửa cột này cho khớp mẫu), chờ duyệt rồi dán mã mẫu vào đây. Để trống = tắt loại tin đó, mọi chức năng khác vẫn chạy.'),
+      el('form', { class: 'form', 'data-action': 'zalo-tpl-save' },
+        t.items.map((k) => el('fieldset', { class: 'zalo-tpl', 'data-kind': k.kind },
+          el('legend', {}, k.label, ' ', k.templateId ? el('span', { class: 'badge badge--go' }, 'Đang bật') : el('span', { class: 'badge' }, 'Đang tắt')),
+          el('p', { class: 'tiny muted mb-0' }, `Gửi khi: ${k.when}. Biến dùng được: ${[...k.vars, 'hotline'].map((x) => `{${x}}`).join(' ')}`),
+          el('div', { class: 'form-grid' },
+            el('label', {}, 'Mã mẫu tin (template_id)', el('input', { name: `id_${k.kind}`, inputmode: 'numeric', value: k.templateId, placeholder: 'Để trống = tắt', autocomplete: 'off' })),
+            el('label', { class: 'span-2' }, 'Tham số (JSON: tên tham số trong mẫu → nội dung)', el('input', { name: `data_${k.kind}`, value: k.data, spellcheck: 'false' }))),
+          el('div', { class: 'btn-row' }, el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'zalo-tpl-test', 'data-kind': k.kind, disabled: !k.templateId || !t.ready }, 'Gửi thử loại tin này')))),
+        el('label', {}, 'Số điện thoại nhận tin thử', el('input', { name: 'testPhone', id: 'zalo-tpl-phone', inputmode: 'tel', placeholder: '09… (số của bạn)' })),
+        el('div', { class: 'btn-row' }, el('button', { class: 'btn btn--primary btn--sm', type: 'submit' }, 'Lưu các mẫu tin'))),
+      el('div', { id: 'zalo-tpl-result' }),
+      t.ready ? null : el('p', { class: 'tiny muted' }, 'Nút "Gửi thử" mở khi Zalo OA đã sẵn sàng (đủ App ID, App Secret, mã kết nối).'));
+  }
+
   function zaloView(z) {
     const step = (ok, text, hint) => el('li', {}, el('span', { class: `badge ${ok ? 'badge--go' : 'badge--wait'}` }, ok ? '✓' : 'Chưa'), ' ', text, hint ? el('div', { class: 'tiny muted' }, hint) : null);
     const usingZalo = z.otpMode === 'ZALO' || z.otpMode === 'ZALO_SMS';
@@ -96,7 +117,7 @@
     id: 'system', title: 'Cấu hình & nhật ký', perm: 'CONFIG', events: ['JOB_UPDATED'],
     async render(root) {
       const view = root.dataset.sysView || 'CONFIG';
-      const tabs = el('div', { class: 'subtabs', role: 'tablist' }, [['CONFIG', 'Tham số cấu hình'], ['HEALTH', 'Tình trạng hệ thống'], ['ZALO', 'Gửi mã qua Zalo'], ['AUDIT', 'Nhật ký thao tác'], ['JOBS', 'Việc nền']].map(([k, label]) => el('button', {
+      const tabs = el('div', { class: 'subtabs', role: 'tablist' }, [['CONFIG', 'Tham số cấu hình'], ['HEALTH', 'Tình trạng hệ thống'], ['ZALO', 'Tin nhắn Zalo'], ['AUDIT', 'Nhật ký thao tác'], ['JOBS', 'Việc nền']].map(([k, label]) => el('button', {
         class: `btn btn--sm ${k === view ? 'btn--primary' : ''}`, role: 'tab', 'aria-selected': String(k === view), 'data-action': 'sys-view', 'data-value': k,
       }, label)));
       if (view === 'AUDIT') {
@@ -110,7 +131,8 @@
         return;
       }
       if (view === 'ZALO') {
-        root.replaceChildren(tabs, zaloView(await apiClient.get('/api/admin/system/zalo')));
+        const [z, t] = await Promise.all([apiClient.get('/api/admin/system/zalo'), apiClient.get('/api/admin/system/zalo/templates')]);
+        root.replaceChildren(tabs, zaloView(z), templatesView(t));
         return;
       }
       if (view === 'JOBS') {
@@ -128,10 +150,11 @@
       root.replaceChildren(tabs,
         el('p', { class: 'small muted' }, 'Thay đổi có hiệu lực ngay trên mọi máy chủ và được ghi vào nhật ký (ai sửa, lúc nào, giá trị cũ → mới). Tham số AI nằm ở tab "Cài đặt AI"; chính sách mật khẩu ở tab "Tài khoản cán bộ".'),
         GROUPS.map(([g, title]) => {
-          const rows = configs.filter((c) => c.group === g);
+          const rows = configs.filter((c) => c.group === g && !TPL_KEYS.test(c.key));
           if (!rows.length) return null;
           return el('section', { class: 'panel settings' },
             el('h3', { class: 'mb-0' }, title),
+            g === 'APPOINTMENT' ? el('p', { class: 'tiny muted' }, 'Mã mẫu tin Zalo (nhắc lịch, báo trạng thái, nhắc sự kiện, gửi hàng loạt) sửa ở tab "Tin nhắn Zalo".') : null,
             el('form', { class: 'settings-form mt-s', 'data-action': 'config-save-group' }, rows.map((c) => {
               const row = admin.configField(c);
               if (c.updatedAt) row.querySelector('.hint')?.append(el('span', { class: 'tiny muted' }, ` Sửa lần cuối: ${admin.dt(c.updatedAt)}`));
@@ -154,6 +177,23 @@
       if (form.clearAppSecret?.checked) body.clearAppSecret = true;
       if (body.extraData) { try { JSON.parse(body.extraData); } catch { toast('Tham số thêm phải là JSON hợp lệ, vd {"minutes":"{minutes}"}', 'error'); return; } }
       try { await apiClient.put('/api/admin/system/zalo/app', body); toast('Đã lưu cấu hình Zalo OA', 'ok'); admin.reload(); } catch (e) { toast(e.message, 'error'); }
+    },
+    async 'zalo-tpl-save'(form) {
+      const items = $$('fieldset.zalo-tpl', form).map((f) => ({ kind: f.dataset.kind, templateId: form[`id_${f.dataset.kind}`].value.trim(), data: form[`data_${f.dataset.kind}`].value.trim() }));
+      for (const it of items) { if (it.data) { try { JSON.parse(it.data); } catch { toast('Tham số phải là JSON hợp lệ, vd {"customer_name":"{name}"}', 'error'); return; } } }
+      try { const r = await apiClient.put('/api/admin/system/zalo/templates', { items }); toast(r.changed ? 'Đã lưu mẫu tin Zalo' : 'Không có thay đổi', 'ok'); admin.reload(); } catch (e) { toast(e.message, 'error'); }
+    },
+    async 'zalo-tpl-test'(b) {
+      const phone = ($('#zalo-tpl-phone')?.value || '').replace(/[\s.-]/g, '');
+      if (!/^0\d{9}$/.test(phone)) { toast('Nhập số điện thoại nhận thử (10 số)', 'error'); $('#zalo-tpl-phone')?.focus(); return; }
+      b.disabled = true;
+      const box = $('#zalo-tpl-result');
+      try {
+        const r = await apiClient.post('/api/admin/system/zalo/templates/test', { kind: b.dataset.kind, phone });
+        box.replaceChildren(el('p', { class: 'note note--go small' }, `Đã gửi tới ${phone}. Tham số đã gửi: ${JSON.stringify(r.data)}`));
+      } catch (e) {
+        box.replaceChildren(el('p', { class: 'note note--stop small' }, `Gửi lỗi: ${e.message}. Kiểm tra mã mẫu và tên tham số có khớp mẫu đã duyệt không.`));
+      } finally { b.disabled = false; }
     },
     async 'zalo-token'(form) {
       try { await apiClient.put('/api/admin/system/zalo/refresh-token', { refreshToken: form.refreshToken.value.trim() }); toast('Đã kết nối Zalo OA', 'ok'); admin.reload(); } catch (e) { toast(e.message, 'error'); }

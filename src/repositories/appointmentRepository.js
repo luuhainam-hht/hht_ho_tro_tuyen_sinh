@@ -53,11 +53,11 @@ async function listSlotsForAdmin(c, { from, to }) {
 async function insert(c, a) {
   const { rows } = await c.query(
     `INSERT INTO appointments (id, code, slot_id, audience, major_code, checklist_snapshot, contact_name, contact_phone, contact_email, consent, visitor_hash,
-                               contact_address, phone_verified, source)
-     VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+                               contact_address, phone_verified, source, academic_score)
+     VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [a.id, a.code, a.slotId, a.audience, a.majorCode ?? null, JSON.stringify(a.checklistSnapshot), a.contactName ?? null,
       a.contactPhone ?? null, a.contactEmail ?? null, a.consent, a.visitorHash ?? null, a.contactAddress ?? null, Boolean(a.phoneVerified),
-      a.source ?? null],
+      a.source ?? null, a.academicScore ?? null],
   );
   return rows[0];
 }
@@ -67,7 +67,7 @@ const findByCodeForUpdate = async (c, code) => (await c.query('SELECT * FROM app
 async function findViewByCode(c, code) {
   const { rows } = await c.query(
     `SELECT a.id, a.code, a.status, a.audience, a.major_code, m.name AS major_name, a.checklist_snapshot, a.reschedule_count,
-            a.contact_name, a.contact_phone, a.contact_email, a.contact_address, a.phone_verified, a.checked_in_at, a.completed_at, a.cancelled_at, a.created_at,
+            a.contact_name, a.contact_phone, a.contact_email, a.contact_address, a.academic_score, a.phone_verified, a.checked_in_at, a.completed_at, a.cancelled_at, a.created_at,
             s.id AS slot_id, s.slot_date::text AS slot_date, to_char(s.start_time, 'HH24:MI') AS start_time, to_char(s.end_time, 'HH24:MI') AS end_time
        FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id LEFT JOIN majors m ON m.code = a.major_code
       WHERE a.code = ?`,
@@ -91,7 +91,7 @@ async function countActive(c, { visitorHash, phone }) {
 async function listByDate(c, date) {
   const { rows } = await c.query(
     `SELECT a.id, a.code, a.status, a.audience, a.major_code, m.name AS major_name, a.contact_name, a.contact_phone, a.contact_email,
-            a.contact_address, a.phone_verified, a.created_at,
+            a.contact_address, a.academic_score, a.phone_verified, a.created_at,
             a.checklist_snapshot, a.checked_in_at, a.completed_at, to_char(s.start_time, 'HH24:MI') AS start_time, to_char(s.end_time, 'HH24:MI') AS end_time
        FROM appointments a JOIN appointment_slots s ON s.id = a.slot_id LEFT JOIN majors m ON m.code = a.major_code
       WHERE s.slot_date = ?::date ORDER BY s.start_time, a.created_at`,
@@ -168,7 +168,7 @@ const deleteDayLimit = (c, day) => c.query('DELETE FROM appointment_day_limits W
 
 // ---------- Danh sách / xuất file cho cán bộ ----------
 const LIST_COLUMNS = `a.id, a.code, a.status, a.audience, a.major_code, m.name AS major_name, a.contact_name, a.contact_phone, a.contact_email,
-  a.contact_address, a.phone_verified, a.reschedule_count, a.checklist_snapshot, a.created_at, a.checked_in_at, a.completed_at, a.cancelled_at,
+  a.contact_address, a.academic_score, a.phone_verified, a.reschedule_count, a.checklist_snapshot, a.created_at, a.checked_in_at, a.completed_at, a.cancelled_at,
   a.remind_status, a.remind_channel, a.reminded_at, a.remind_error,
   s.slot_date::text AS slot_date, to_char(s.start_time, 'HH24:MI') AS start_time, to_char(s.end_time, 'HH24:MI') AS end_time`;
 

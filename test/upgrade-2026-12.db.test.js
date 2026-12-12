@@ -243,7 +243,8 @@ test('Báo cáo lãnh đạo: Lãnh đạo xem được; có so sánh kỳ trư�
   const r = (await request(app).get('/api/admin/reports/leader').set(H.lanhdao).expect(200)).body;
   assert.ok(r.kpis.consults.value >= 3);
   assert.ok('previous' in r.kpis.booked && 'change' in r.kpis.booked);
-  assert.equal(r.funnel.length, 5);
+  assert.equal(r.funnel.length, 6); // + bước đăng ký xét tuyển trực tuyến
+  assert.ok(Array.isArray(r.sources) && 'registered' in r.kpis);
   assert.ok(r.majors.length > 10);
   assert.ok(r.faculties.length > 3);
   assert.ok(r.advisors.length >= 2);

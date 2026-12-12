@@ -23,6 +23,7 @@ const LIMITS = Object.freeze({
   register: [60 * MINUTE_MS, 5, 'Bạn gửi đăng ký quá nhiều lần trong 1 giờ.'],
   codeLookup: [10 * MINUTE_MS, 20, 'Bạn tra cứu mã hẹn quá nhiều lần, vui lòng thử lại sau.'],
   codeRecover: [30 * MINUTE_MS, 6, 'Bạn thử lấy lại mã hẹn quá nhiều lần, vui lòng thử lại sau 30 phút hoặc gọi hotline.'],
+  eventRegister: [60 * MINUTE_MS, 10, 'Bạn đăng ký sự kiện quá nhiều lần trong 1 giờ.'],
   otp: [60 * MINUTE_MS, 15, 'Bạn yêu cầu mã xác thực quá nhiều lần, vui lòng thử lại sau 1 giờ hoặc gọi hotline.'],
   upload: [60 * MINUTE_MS, 20, 'Bạn tải lên quá nhiều tài liệu trong 1 giờ.'],
   api: [MINUTE_MS, 600, 'Quá nhiều yêu cầu, vui lòng thử lại sau.'],

@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const { HttpError } = require('../utils/httpError');
 const auditRepository = require('../repositories/auditRepository');
 const requestContext = require('../utils/requestContext');
+const { templateData } = require('../utils/templateData');
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const STATUSES = Object.freeze({ NEW: 'Mới gửi', CONTACTED: 'Đã liên hệ', CONFIRMED: 'Đã xác nhận', CANCELLED: 'Đã hủy' });
@@ -26,7 +27,7 @@ function genCode() {
   return `DK-${s.slice(0, 4)}-${s.slice(4)}`;
 }
 
-function createRegistrationService({ db, configService, otpService = null, broadcast = () => {} }) {
+function createRegistrationService({ db, configService, otpService = null, zalo = null, broadcast = () => {}, logger = console }) {
   /** Kiểm tra nguyện vọng với danh mục ngành/hệ đang tuyển; trả bản có tên để lưu (danh mục đổi sau vẫn đọc được). */
   async function normalizeWishes(raw) {
     const list = (Array.isArray(raw) ? raw : []).filter((w) => w && w.majorCode);
@@ -47,7 +48,9 @@ function createRegistrationService({ db, configService, otpService = null, broad
     });
   }
 
-  async function submit({ fullName, phone, email = null, address = null, wishes, consent = false, otpToken = null, visitorHash = null, ip = null }) {
+  const roundScore = (x) => (x === null || x === undefined ? null : Math.round(Number(x) * 100) / 100);
+
+  async function submit({ fullName, phone, email = null, address = null, academicScore = null, wishes, consent = false, otpToken = null, visitorHash = null, ip = null }) {
     if (!fullName || !phone) throw new HttpError(400, `Vui lòng nhập ${[!fullName && 'họ tên', !phone && 'số điện thoại'].filter(Boolean).join(', ')}`);
     if (consent !== true) throw new HttpError(400, 'Bạn cần đồng ý để Nhà trường dùng thông tin liên hệ cho việc xét tuyển');
     const needOtp = Boolean(otpService?.required());
@@ -71,9 +74,9 @@ function createRegistrationService({ db, configService, otpService = null, broad
       if (open[0]) {
         await addHistory(c, { id: open[0].id, from: open[0].status, to: 'NEW', note: 'Thí sinh gửi lại đăng ký (cập nhật thông tin/nguyện vọng)', wishes: items });
         await c.query(
-          `UPDATE online_registrations SET full_name = ?, email = ?, address = ?, wishes = ?::jsonb, phone_verified = phone_verified OR ?,
+          `UPDATE online_registrations SET full_name = ?, email = ?, address = ?, academic_score = COALESCE(?, academic_score), wishes = ?::jsonb, phone_verified = phone_verified OR ?,
                   status = 'NEW', updated_at = now() WHERE id = ?`,
-          [fullName, email, address, JSON.stringify(items), verified, open[0].id],
+          [fullName, email, address, roundScore(academicScore), JSON.stringify(items), verified, open[0].id],
         );
         await auditRepository.insert(c, { actorId: null, action: 'REGISTRATION_UPDATED', targetType: 'REGISTRATION', targetId: open[0].code, ip, payload: { wishes: items.length } });
         return { code: open[0].code, updated: true, id: open[0].id };
@@ -82,9 +85,9 @@ function createRegistrationService({ db, configService, otpService = null, broad
         await c.query('SAVEPOINT reg_code');
         try {
           const { rows } = await c.query(
-            `INSERT INTO online_registrations (code, full_name, phone, phone_verified, email, address, wishes, consent, visitor_hash, admission_year, source, landing_page)
-             VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, TRUE, ?, ?, ?, ?) RETURNING id, code`,
-            [genCode(), fullName, phone, verified, email, address, JSON.stringify(items), visitorHash, configService.getOr('CURRENT_ADMISSION_YEAR', null), ctx.source, ctx.landingPage],
+            `INSERT INTO online_registrations (code, full_name, phone, phone_verified, email, address, academic_score, wishes, consent, visitor_hash, admission_year, source, landing_page)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, TRUE, ?, ?, ?, ?) RETURNING id, code`,
+            [genCode(), fullName, phone, verified, email, address, roundScore(academicScore), JSON.stringify(items), visitorHash, configService.getOr('CURRENT_ADMISSION_YEAR', null), ctx.source, ctx.landingPage],
           );
           await c.query('RELEASE SAVEPOINT reg_code');
           await addHistory(c, { id: rows[0].id, to: 'NEW', note: 'Thí sinh gửi đăng ký', wishes: items });
@@ -139,10 +142,12 @@ function createRegistrationService({ db, configService, otpService = null, broad
 
   async function update(id, { status = undefined, note = undefined, actor, ip }) {
     if (status !== undefined && !STATUSES[status]) throw new HttpError(400, 'Trạng thái không hợp lệ');
+    let prevStatus = null;
     const row = await db.withTransaction(async (c) => {
       const { rows } = await c.query('SELECT * FROM online_registrations WHERE id = ? FOR UPDATE', [id]);
       if (!rows[0]) throw new HttpError(404, 'Không tìm thấy đăng ký');
       const cur = rows[0];
+      prevStatus = cur.status;
       const next = { status: status ?? cur.status, note: note ?? cur.staff_note };
       const { rows: up } = await c.query(
         `UPDATE online_registrations SET status = ?, staff_note = ?, handled_by = ?, handled_at = now(), updated_at = now() WHERE id = ? RETURNING *`,
@@ -158,7 +163,47 @@ function createRegistrationService({ db, configService, otpService = null, broad
       return up[0];
     });
     broadcast('REGISTRATION_UPDATED', { id: Number(id), status: row.status });
+    if (status !== undefined && row.status !== prevStatus) row.notified = await notifyStatus(row);
     return row;
+  }
+
+  /**
+   * Báo thí sinh qua Zalo khi trạng thái đổi sang Đã liên hệ / Đã xác nhận / Đã hủy (chỉ khi đã cấu hình mẫu tin
+   * ZALO_ZNS_STATUS_TEMPLATE_ID và thí sinh đã đồng ý). Lỗi gửi không làm hỏng việc cập nhật – đã ghi vào nhật ký tin.
+   */
+  async function notifyStatus(row) {
+    const tpl = configService.getOr('ZALO_ZNS_STATUS_TEMPLATE_ID', '');
+    if (!tpl || !zalo || !row.consent || !row.phone || row.status === 'NEW') return false;
+    try {
+      const data = templateData(configService.getOr('ZALO_ZNS_STATUS_DATA', ''), {
+        name: row.full_name, code: row.code, status: STATUSES[row.status], hotline: configService.getOr('CONTACT_HOTLINE', ''),
+      });
+      await zalo.sendTemplate(row.phone, tpl, data, { purpose: 'trạng thái đăng ký' });
+      return true;
+    } catch (err) {
+      logger.warn?.(`[đăng ký] báo trạng thái ${row.code} qua Zalo lỗi: ${err.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Thí sinh tự tra cứu bằng mã đăng ký + số điện thoại đã đăng ký (sai một trong hai -> cùng một thông báo,
+   * không để lộ mã nào có tồn tại). Trả trạng thái, nguyện vọng, các mốc xử lý – không trả ghi chú nội bộ.
+   */
+  async function lookup(code, phone) {
+    const c = String(code || '').trim().toUpperCase();
+    if (!c || !phone) throw new HttpError(400, 'Vui lòng nhập mã đăng ký và số điện thoại');
+    const { rows } = await db.query('SELECT * FROM online_registrations WHERE code = ? AND phone = ?', [c, phone]);
+    const r = rows[0];
+    if (!r) throw new HttpError(404, 'Không tìm thấy đăng ký với mã và số điện thoại này. Kiểm tra lại mã (dạng DK-XXXX-XXXX) và số đã dùng khi đăng ký.');
+    const { rows: hist } = await db.query(
+      `SELECT to_status, created_at FROM registration_history WHERE registration_id = ? AND (from_status IS DISTINCT FROM to_status) ORDER BY created_at, id`, [r.id],
+    );
+    const masked = r.full_name ? r.full_name.split(/\s+/).map((w, i, a) => (i === a.length - 1 ? w : `${w[0]}.`)).join(' ') : '';
+    return {
+      code: r.code, status: r.status, statusLabel: STATUSES[r.status], name: masked, createdAt: r.created_at, updatedAt: r.updated_at,
+      wishes: r.wishes, timeline: hist.map((h) => ({ status: h.to_status, label: STATUSES[h.to_status] || h.to_status, at: h.created_at })),
+    };
   }
 
   /** Dòng thời gian xử lý một đăng ký (gửi, gửi lại, đổi trạng thái, ghi chú). */
@@ -170,7 +215,7 @@ function createRegistrationService({ db, configService, otpService = null, broad
     return rows;
   }
 
-  return { submit, adminList, exportData, update, history, normalizeWishes, STATUSES };
+  return { submit, adminList, exportData, update, history, lookup, notifyStatus, normalizeWishes, STATUSES };
 }
 
 module.exports = { createRegistrationService, STATUSES, genCode };

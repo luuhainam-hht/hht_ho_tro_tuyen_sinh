@@ -198,6 +198,8 @@
           el('li', {}, el('a', { href: '/nganh.html' }, 'Tra cứu ngành học')),
           el('li', {}, el('a', { href: '/so-sanh-nganh.html' }, 'So sánh ngành')),
           el('li', {}, el('a', { href: '/dang-ky-xet-tuyen.html' }, 'Đăng ký xét tuyển trực tuyến')),
+          el('li', {}, el('a', { href: '/dang-ky-xet-tuyen.html?tra-cuu=1#reg-lookup-box' }, 'Tra cứu đăng ký xét tuyển')),
+          el('li', {}, el('a', { href: '/su-kien.html' }, 'Ngày hội tư vấn, tham quan Trường')),
           el('li', {}, el('a', { href: '/tin-tuc.html' }, 'Tin tức tuyển sinh')),
           el('li', {}, el('a', { href: '/lo-trinh.html' }, 'Lộ trình học tập')),
           el('li', {}, el('a', { href: '/ho-so.html' }, 'Danh mục hồ sơ cần nộp')),
@@ -390,6 +392,32 @@
       return el('button', { type: 'button', class: `btn ${small ? 'btn--sm ' : ''}btn-compare${on ? ' is-on' : ''}`, 'data-action': 'compare-toggle', 'data-code': code, 'data-name': name, 'aria-pressed': String(on) }, on ? '✓ Đang so sánh' : '+ So sánh');
     },
   };
+
+  /**
+   * Ngành đã lưu (♡): danh sách ngành thí sinh quan tâm, giữ ở trình duyệt (không cần đăng nhập), xem ở trang So sánh ngành
+   * và gửi cả danh sách cho bố mẹ/bạn bè qua Zalo bằng một đường dẫn.
+   */
+  const SAVED_KEY = 'hht.savedMajors';
+  const SAVED_MAX = 20;
+  let savedMem = [];
+  const saved = {
+    list() { try { const v = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]'); return Array.isArray(v) ? v.filter((x) => x && x.code).slice(0, SAVED_MAX) : []; } catch { return savedMem; } },
+    save(list) { savedMem = list.slice(0, SAVED_MAX); try { localStorage.setItem(SAVED_KEY, JSON.stringify(savedMem)); } catch { /* chế độ riêng tư */ } document.dispatchEvent(new CustomEvent('hht-saved')); },
+    has(code) { return saved.list().some((x) => x.code === code); },
+    toggle(code, name) {
+      const list = saved.list();
+      if (list.some((x) => x.code === code)) { saved.save(list.filter((x) => x.code !== code)); toast('Đã bỏ khỏi Ngành đã lưu'); return false; }
+      if (list.length >= SAVED_MAX) { toast(`Lưu tối đa ${SAVED_MAX} ngành`, 'error'); return null; }
+      saved.save([...list, { code, name }]); toast('Đã lưu ngành – xem lại ở trang So sánh ngành', 'ok'); return true;
+    },
+    button(code, name, { small = true } = {}) {
+      const on = saved.has(code);
+      return el('button', { type: 'button', class: `btn ${small ? 'btn--sm ' : ''}btn-save${on ? ' is-on' : ''}`, 'data-action': 'saved-toggle', 'data-code': code, 'data-name': name, 'aria-pressed': String(on), title: on ? 'Bỏ lưu ngành' : 'Lưu ngành để xem lại' }, on ? '♥ Đã lưu' : '♡ Lưu');
+    },
+  };
+  document.addEventListener('hht-saved', () => {
+    $$('[data-action="saved-toggle"]').forEach((b) => { const on = saved.has(b.dataset.code); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? '♥ Đã lưu' : '♡ Lưu'; });
+  });
   document.addEventListener('hht-compare', () => {
     compare.tray();
     $$('[data-action="compare-toggle"]').forEach((b) => { const on = compare.has(b.dataset.code); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); b.textContent = on ? '✓ Đang so sánh' : '+ So sánh'; });
@@ -397,9 +425,51 @@
   if (window.actionDelegate) {
     actionDelegate.register({
       'compare-toggle': (b) => { compare.toggle(b.dataset.code, b.dataset.name); },
+      'saved-toggle': (b) => { saved.toggle(b.dataset.code, b.dataset.name); },
       'compare-remove': (b) => { compare.save(compare.list().filter((x) => x.code !== b.dataset.code)); },
       'compare-clear': () => compare.save([]),
     });
+  }
+
+
+  /**
+   * Chọn kênh nhận mã OTP (Zalo / SMS) theo chế độ OTP_MODE. Lựa chọn nhớ trong trình duyệt.
+   * DEMO, ZALO_SMS: cho chọn cả hai; ZALO: chỉ Zalo; SMS: chỉ SMS.
+   */
+  const OTP_CH_KEY = 'hht.otpChannel';
+  const otpChannel = {
+    offered(mode) { return mode === 'SMS' ? ['SMS'] : mode === 'ZALO' ? ['ZALO'] : ['ZALO', 'SMS']; },
+    get(mode) {
+      const list = otpChannel.offered(mode);
+      let v = null; try { v = localStorage.getItem(OTP_CH_KEY); } catch { /* bỏ qua */ }
+      return list.includes(v) ? v : list[0];
+    },
+    set(v) { try { localStorage.setItem(OTP_CH_KEY, v); } catch { /* bỏ qua */ } },
+    /** Ô radio "Nhận mã qua: Zalo | Tin nhắn SMS"; chỉ hiện khi có từ 2 kênh. */
+    picker(mode) {
+      const list = otpChannel.offered(mode);
+      if (list.length < 2) return el('p', { class: 'small muted mb-0' }, `Mã sẽ gửi qua ${list[0] === 'ZALO' ? 'Zalo' : 'tin nhắn SMS'}.`);
+      const cur = otpChannel.get(mode);
+      const box = el('div', { class: 'otp-ch', role: 'radiogroup', 'aria-label': 'Nhận mã qua' }, el('span', { class: 'small' }, 'Nhận mã qua:'),
+        list.map((c) => el('label', { class: 'otp-ch__opt' }, el('input', { type: 'radio', name: 'otpChannel', value: c, checked: c === cur }),
+          el('span', {}, c === 'ZALO' ? 'Zalo' : 'Tin nhắn SMS'))));
+      box.addEventListener('change', (e) => { if (e.target.name === 'otpChannel') otpChannel.set(e.target.value); });
+      return box;
+    },
+  };
+
+
+  /** Ô "Điểm học tập" (không bắt buộc, thang 10): giúp Phòng Tuyển sinh biết thí sinh tiềm năng. */
+  function scoreField(name, value) {
+    return el('label', {}, el('span', {}, 'Điểm trung bình / điểm xét tuyển ', el('span', { class: 'hint' }, '(không bắt buộc, thang 10)')),
+      el('input', { name, type: 'text', inputmode: 'decimal', maxlength: '5', autocomplete: 'off', value: value ?? '', placeholder: 'VD: 7.5 hoặc 7,5' }));
+  }
+  /** Đọc điểm từ ô nhập: '' -> null; ngoài 0–10 -> NaN (để báo lỗi). Nhận cả dấu phẩy. */
+  function readScore(raw) {
+    const t = String(raw ?? '').trim().replace(',', '.');
+    if (!t) return null;
+    const n = Number(t);
+    return Number.isFinite(n) && n >= 0 && n <= 10 ? Math.round(n * 100) / 100 : NaN;
   }
 
   // Script nằm cuối <body> nên khung đầu trang đã có trong DOM: vẽ ngay, không đợi DOMContentLoaded,
@@ -411,5 +481,5 @@
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
 
-  Object.assign(window, { $, $$, el, toast, confirmDialog, openChat, hht: { LEVEL_SHORT, fmtDate, weekday, money, params, meta, resetMeta, facultyLink, feeBox, content, contentLines, applyContent, tabsView, richText, compare } });
+  Object.assign(window, { $, $$, el, toast, confirmDialog, openChat, hht: { LEVEL_SHORT, fmtDate, weekday, money, params, meta, resetMeta, facultyLink, feeBox, content, contentLines, applyContent, tabsView, richText, compare, saved, otpChannel, scoreField, readScore } });
 })();

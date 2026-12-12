@@ -36,19 +36,24 @@ function publicRegistrationRoutes({ registrationService, visitorHash, limits }) 
       phone: v.phone(req.body, 'phone'),
       email: v.email(req.body, 'email'),
       address: v.str(req.body, 'address', { label: 'Địa chỉ', max: 300 }),
+      academicScore: v.number(req.body, 'academicScore', { label: 'Điểm học tập (thang 10)', min: 0, max: 10 }),
       wishes: readWishes(req.body),
       consent: v.bool(req.body, 'consent', { fallback: false }),
       otpToken: v.str(req.body, 'otpToken', { max: 100 }),
       visitorHash: visitorHash(req), ip: req.ip,
     }));
   }));
+  // Thí sinh tự tra cứu trạng thái: mã đăng ký + SĐT (giới hạn như tra cứu mã hẹn).
+  r.post('/lookup', limits.codeLookup, ah(async (req, res) => res.json(await registrationService.lookup(
+    v.str(req.body, 'code', { label: 'Mã đăng ký', required: true, max: 20 }), v.phone(req.body, 'phone', { required: true }),
+  ))));
   return r;
 }
 
 const COLUMNS = [['STT', 6], ['Mã đăng ký', 16], ['Gửi lúc', 18], ['Trạng thái', 14], ['Họ tên', 24], ['Số điện thoại', 14], ['SĐT đã xác thực', 10],
-  ['Email', 28], ['Địa chỉ', 36], ['Nguyện vọng 1', 32], ['Nguyện vọng 2', 32], ['Nguyện vọng 3', 32], ['Cán bộ xử lý', 22], ['Ghi chú', 40], ['Nguồn', 14], ['Trang vào đầu tiên', 26]];
+  ['Email', 28], ['Địa chỉ', 36], ['Điểm học tập', 10], ['Nguyện vọng 1', 32], ['Nguyện vọng 2', 32], ['Nguyện vọng 3', 32], ['Cán bộ xử lý', 22], ['Ghi chú', 40], ['Nguồn', 14], ['Trang vào đầu tiên', 26]];
 const rowOf = (x, i) => [i + 1, x.code, vnDateTime(x.created_at), STATUSES[x.status] || x.status, x.full_name, x.phone, x.phone_verified ? 'Có' : '',
-  x.email || '', x.address || '', ...[0, 1, 2].map((k) => (x.wishes[k] ? wishText(x.wishes[k]) : '')), x.handled_by_name || '', x.staff_note || '', SOURCE_LABEL[x.source] || x.source || '', x.landing_page || ''];
+  x.email || '', x.address || '', x.academic_score === null || x.academic_score === undefined ? '' : Number(x.academic_score), ...[0, 1, 2].map((k) => (x.wishes[k] ? wishText(x.wishes[k]) : '')), x.handled_by_name || '', x.staff_note || '', SOURCE_LABEL[x.source] || x.source || '', x.landing_page || ''];
 
 function adminRegistrationRoutes({ registrationService }) {
   const r = express.Router();

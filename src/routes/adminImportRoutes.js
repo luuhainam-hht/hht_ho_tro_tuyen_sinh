@@ -2,7 +2,7 @@
 /**
  * Nhập liệu AI (IMPORT_DATA – Phòng Tuyển sinh, Quản trị):
  *   GET    /                   danh sách lô
- *   POST   /file               tải .xlsx/.csv (multipart, trường "file")
+ *   POST   /file               tải .xlsx/.csv/.docx/.pdf (multipart, trường "file")
  *   POST   /paste              { text, title }   dán bảng chép từ Excel
  *   POST   /command            { text }          yêu cầu bằng lời -> AI đổi thành dòng thay đổi (cần khóa AI)
  *   GET    /:id                lô + các dòng đã so với dữ liệu hiện có
@@ -31,7 +31,7 @@ module.exports = function adminImportRoutes({ importService }) {
     if (err) return next(new HttpError(400, err.code === 'LIMIT_FILE_SIZE' ? 'File tối đa 5 MB' : `Không nhận được file: ${err.message}`));
     return next();
   }), ah(async (req, res) => {
-    if (!req.file) throw new HttpError(400, 'Chọn file .xlsx hoặc .csv');
+    if (!req.file) throw new HttpError(400, 'Chọn file .xlsx, .csv, .docx hoặc .pdf');
     const name = Buffer.from(req.file.originalname || 'du-lieu.xlsx', 'latin1').toString('utf8');
     res.status(201).json(await importService.createFromFile({ buffer: req.file.buffer, fileName: name, ...ctx(req) }));
   }));

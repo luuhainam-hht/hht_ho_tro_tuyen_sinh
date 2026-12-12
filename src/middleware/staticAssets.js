@@ -24,7 +24,7 @@ const ONE_YEAR = 'public, max-age=31536000, immutable';
 // Tham chiếu tài nguyên cùng trang: "/css/app.css?v=xxx" hoặc "/js/pages/home.js?v=xxx" (trong src/href).
 const ASSET_REF = /((?:href|src)=["'])(\/(?:css|js)\/[A-Za-z0-9_./-]+\.(?:css|js))\?v=[^"'&]*/g;
 
-function createStaticAssets(publicDir, { production = false, minify = true, logger = console } = {}) {
+function createStaticAssets(publicDir, { production = false, minify = true, logger = console, decorateHtml = null } = {}) {
   const root = path.resolve(publicDir);
   const cache = new Map(); // đường dẫn tuyệt đối -> { mtimeMs, body, etag, hash }
 
@@ -121,6 +121,14 @@ function createStaticAssets(publicDir, { production = false, minify = true, logg
     if (!entry) return next();
 
     res.setHeader('Content-Type', TYPES[r.ext]);
+    // HTML công khai: chèn thẻ SEO/chia sẻ theo từng trang (tiêu đề ngành, ảnh bìa tin…) – nội dung đổi theo dữ liệu
+    // nên không dùng ETag/bản nén sẵn; middleware compression nén phản hồi này.
+    if (r.ext === '.html' && decorateHtml) {
+      res.setHeader('Cache-Control', 'no-cache');
+      return Promise.resolve(decorateHtml(req, entry.body.toString('utf8')))
+        .then((html) => (req.method === 'HEAD' ? res.end() : res.end(html)))
+        .catch(next);
+    }
     res.setHeader('ETag', entry.etag);
     if (r.ext === '.html') res.setHeader('Cache-Control', 'no-cache');
     else res.setHeader('Cache-Control', req.query.v === entry.hash ? ONE_YEAR : 'no-cache');

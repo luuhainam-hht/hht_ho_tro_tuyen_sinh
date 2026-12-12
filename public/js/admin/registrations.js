@@ -42,7 +42,8 @@
           el('td', {}, el('strong', {}, x.full_name),
             el('div', { class: 'small nowrap' }, el('a', { href: `tel:${x.phone}` }, x.phone), x.phone_verified ? el('span', { class: 'tiny muted', title: 'Đã xác thực OTP' }, ' ✓') : null, ' · ', el('a', { href: `https://zalo.me/${x.phone}`, target: '_blank', rel: 'noopener' }, 'Zalo')),
             x.email ? el('div', { class: 'tiny muted' }, x.email) : null,
-            x.address ? el('div', { class: 'tiny muted' }, x.address) : null),
+            x.address ? el('div', { class: 'tiny muted' }, x.address) : null,
+            admin.potential(x.academic_score)),
           el('td', { class: 'small' }, el('ol', { class: 'mb-0' }, x.wishes.map((w) => el('li', {}, wishText(w))))),
           el('td', {}, el('span', { class: `badge ${STATUS[x.status][1]}` }, STATUS[x.status][0])),
           el('td', { class: 'small' }, x.handled_by_name || el('span', { class: 'muted' }, '—'), x.staff_note ? el('div', { class: 'tiny muted' }, x.staff_note) : null),
@@ -71,7 +72,7 @@
     const box = $('#reg-detail');
     box.replaceChildren(el('form', { class: 'panel form mt-m', 'data-action': 'reg-save', 'data-id': x.id },
       el('h3', {}, `${x.full_name} · ${x.code}`),
-      el('p', { class: 'small mb-0' }, `${x.phone}${x.email ? ` · ${x.email}` : ''}${x.address ? ` · ${x.address}` : ''}`),
+      el('p', { class: 'small mb-0' }, `${x.phone}${x.email ? ` · ${x.email}` : ''}${x.address ? ` · ${x.address}` : ''} `, admin.potential(x.academic_score)),
       el('p', { class: 'small' }, 'Nguyện vọng: ', x.wishes.map((w, i) => `${i + 1}. ${wishText(w)}`).join('   ')),
       el('div', { class: 'form-grid' },
         el('label', {}, 'Trạng thái', el('select', { name: 'status' }, Object.entries(STATUS).map(([k, [label]]) => el('option', { value: k, selected: k === x.status }, label)))),

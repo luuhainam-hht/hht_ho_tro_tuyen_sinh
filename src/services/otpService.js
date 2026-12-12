@@ -59,7 +59,14 @@ function createOtpService({ db, configService, logger = console, fetchImpl = (..
     } finally { clearTimeout(timer); }
   }
 
-  async function send(phone, { ip = null } = {}) {
+  // Kênh thí sinh được chọn theo chế độ OTP: DEMO/ZALO_SMS cho chọn cả hai; SMS chỉ SMS; ZALO chỉ Zalo.
+  function channelsFor(m = mode()) {
+    if (m === 'SMS') return ['SMS'];
+    if (m === 'ZALO') return ['ZALO'];
+    return ['ZALO', 'SMS'];
+  }
+
+  async function send(phone, { ip = null, channel: preferred = null } = {}) {
     if (!phone) throw new HttpError(400, 'Vui lòng nhập số điện thoại');
     const { rows: recent } = await db.query(
       `SELECT created_at FROM otp_requests WHERE phone = ? AND created_at > now() - interval '1 hour' ORDER BY created_at DESC`, [phone],
@@ -73,17 +80,22 @@ function createOtpService({ db, configService, logger = console, fetchImpl = (..
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
     const minutes = cfg('OTP_TTL_MINUTES', 5);
     const smsText = () => cfg('SMS_MESSAGE_TEMPLATE', 'Ma xac thuc HHT: {code}').replace(/\{code\}/g, code).replace(/\{minutes\}/g, String(minutes));
-    let channel = mode() === 'DEMO' ? 'DEMO' : 'SMS';
-    if (mode() === 'SMS') await sendSms(phone, smsText());
-    if (mode() === 'ZALO' || mode() === 'ZALO_SMS') {
-      // Zalo (tin mẫu ZNS của OA Trường) trước; ZALO_SMS: Zalo lỗi (SĐT không dùng Zalo, hết quota…) thì gửi SMS.
+    const m = mode();
+    const offered = channelsFor(m);
+    // Thí sinh chọn kênh nhận mã (Zalo / SMS). Kênh không được bật thì dùng kênh mặc định của chế độ.
+    const want = offered.includes(preferred) ? preferred : offered[0];
+    let channel = m === 'DEMO' ? 'DEMO' : want;
+    if (m === 'DEMO') { /* chạy thử: không gửi thật */ } else if (want === 'SMS') {
+      await sendSms(phone, smsText());
+    } else {
+      // Zalo (tin mẫu ZNS của OA Trường); chế độ ZALO_SMS: Zalo lỗi (SĐT không dùng Zalo, hết quota…) thì gửi SMS.
       try {
         if (!zalo) throw new Error('Chưa khởi tạo kênh Zalo');
         await zalo.sendOtp(phone, code, { minutes });
         channel = 'ZALO';
       } catch (err) {
         logger.warn('[otp] gửi qua Zalo lỗi:', err.message);
-        if (mode() !== 'ZALO_SMS') throw new HttpError(502, 'Không gửi được mã qua Zalo (số điện thoại cần dùng Zalo). Vui lòng thử lại sau ít phút hoặc gọi hotline.');
+        if (m !== 'ZALO_SMS') throw new HttpError(502, 'Không gửi được mã qua Zalo (số điện thoại cần dùng Zalo). Vui lòng chọn nhận qua SMS, thử lại sau ít phút hoặc gọi hotline.');
         await sendSms(phone, smsText());
         channel = 'SMS';
       }
@@ -93,9 +105,9 @@ function createOtpService({ db, configService, logger = console, fetchImpl = (..
       [phone, codeHash(phone, code), String(minutes), ip],
     );
     return {
-      sent: true, expiresInSeconds: minutes * 60, resendAfterSeconds: wait, mode: mode(), channel,
+      sent: true, expiresInSeconds: minutes * 60, resendAfterSeconds: wait, mode: m, channel, requested: want,
       // Chế độ chạy thử (chưa có cổng SMS): trả mã để thí sinh/cán bộ thử quy trình. Không dùng khi vận hành thật.
-      ...(mode() === 'DEMO' ? { demoCode: code } : {}),
+      ...(m === 'DEMO' ? { demoCode: code } : {}),
     };
   }
 
@@ -137,7 +149,7 @@ function createOtpService({ db, configService, logger = console, fetchImpl = (..
   /** Dọn bản ghi cũ (gọi trong việc dọn dữ liệu hằng ngày). */
   const purge = () => db.query("DELETE FROM otp_requests WHERE created_at < now() - interval '7 days'");
 
-  return { send, verify, consume, purge, required, mode, sendSms };
+  return { send, verify, consume, purge, required, mode, sendSms, channelsFor };
 }
 
 module.exports = { createOtpService };

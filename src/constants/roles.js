@@ -48,6 +48,11 @@ const PERMISSION_GROUPS = Object.freeze({
   MEDIA_UPLOAD: ['SUPER_ADMIN', 'ADMISSION_OFFICE', 'FACULTY', 'ADVISOR'],      // tải ảnh (ảnh ngành, ảnh tin tức)
   CONSULT_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                          // phân công tư vấn: hệ tư vấn, số người tối đa, san sẻ tải
   LEADER_REPORT: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE'],                 // báo cáo lãnh đạo (so sánh kỳ, phễu, chỉ tiêu, hiệu suất tư vấn)
+  REVISION_RESTORE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                        // khôi phục bản cũ (ngành, hệ, hồ sơ, kinh phí, hỏi đáp, tin tức…)
+  BACKUP: ['SUPER_ADMIN'],                                                      // tải bản sao lưu toàn bộ dữ liệu, gửi thử sao lưu qua Telegram
+  PROSPECT_MANAGE: ['SUPER_ADMIN', 'LEADER', 'ADMISSION_OFFICE', 'ADVISOR'],      // thí sinh tiềm năng: giai đoạn, ghi chú, xuất Excel
+  CAMPAIGN_SEND: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                           // gửi Zalo hàng loạt cho thí sinh đã đồng ý
+  EVENT_MANAGE: ['SUPER_ADMIN', 'ADMISSION_OFFICE'],                            // Ngày hội tư vấn / tham quan Trường
   CONFIG: ['SUPER_ADMIN'],
   STAFF_MANAGEMENT: ['SUPER_ADMIN'],
 });

@@ -63,5 +63,17 @@ Nếu tab báo *"Tài khoản của bạn chưa được gắn với thẻ nào"
 | Mốc nhận bằng theo tuổi trên sơ đồ cây lộ trình (vd Hệ 9+: 17 tuổi TC, 18 THPT, 19 CĐ, 20 ĐH) | **Lộ trình học tập** – cột "Các mốc" |
 | So sánh ngành (thí sinh bấm "+ So sánh" ở 2–3 ngành) | Không cần cấu hình: lấy từ dữ liệu ở **Ngành học › Sửa**. Trang công khai: `/so-sanh-nganh.html` |
 | Gửi OTP qua Zalo OA (App ID, App Secret, mẫu tin) | **Cấu hình & nhật ký › Gửi mã qua Zalo** (Quản trị hệ thống) |
+| Thí sinh tự chọn nhận mã OTP qua **Zalo** hoặc **SMS** (hiện khi Cách gửi OTP = ZALO_SMS) | **Cấu hình › OTP_MODE** |
+| Ngưỡng "Tiềm năng cao" / "Khá" theo điểm học tập thí sinh tự khai (không bắt buộc) | **Cấu hình › PROSPECT_HIGH_SCORE, PROSPECT_GOOD_SCORE** |
+| Thí sinh tiềm năng: gom mọi người để lại SĐT, giai đoạn, ghi chú, cán bộ phụ trách, xuất Excel, gửi Zalo hàng loạt (mẫu ZALO_ZNS_CAMPAIGN_TEMPLATE_ID) | **Thí sinh tiềm năng** |
+| Báo thí sinh qua Zalo khi đổi trạng thái đăng ký xét tuyển | **Cấu hình › ZALO_ZNS_STATUS_TEMPLATE_ID** (để trống = không gửi). Thí sinh tự tra cứu ở `/dang-ky-xet-tuyen.html` › Tra cứu |
+| Ngày hội tư vấn / tham quan Trường: tạo, công bố, số chỗ, danh sách đăng ký, điểm danh, tự nhắc hôm trước | **Sự kiện tuyển sinh**. Trang công khai: `/su-kien.html` |
+| Lịch sử thay đổi + khôi phục bản cũ; nhật ký tin Zalo/SMS; tải bản sao lưu toàn bộ dữ liệu | **Sao lưu & lịch sử** (khôi phục: Phòng TS, Quản trị; sao lưu: Quản trị) |
+| Nguồn thí sinh (Facebook, Zalo, Google…), báo cáo tuần qua Telegram | **Báo cáo lãnh đạo** (bảng "Thí sinh đến từ đâu", nút "Báo cáo tuần") |
+| Nhập liệu AI: thêm Lịch tuyển sinh, Hồ sơ cần nộp, Đội ngũ tư vấn; đọc file Word (.docx) có bảng; Word/PDF không có bảng thì AI trích (cần khóa AI) | **Nhập liệu AI** |
+
+**Sao lưu:** mỗi đêm ~2h30 hệ thống gửi file sao lưu **đã mã hóa** vào nhóm Telegram cảnh báo. Giải mã trên máy có `.env` đúng `SECRET_ENCRYPTION_KEY`: `node scripts/backup-restore.js decrypt <file.enc>`; khôi phục (ghi đè toàn bộ): `node scripts/backup-restore.js restore <file.json.gz> --yes`.
+
+**SEO:** máy chủ tự chèn tiêu đề, mô tả, ảnh chia sẻ Facebook/Zalo và dữ liệu có cấu trúc cho từng ngành/tin; có `/sitemap.xml` và `/robots.txt`. Đặt `PUBLIC_BASE_URL` (vd https://tuyensinh.hht.edu.vn) trong .env để đường dẫn chuẩn đúng tên miền, rồi khai sitemap ở Google Search Console.
 
 **San sẻ tải tư vấn:** mỗi cán bộ có "Tối đa N người" = số yêu cầu đang mở nhận cùng lúc. Thí sinh chọn cô A mà cô A đã đủ N người → yêu cầu tự chuyển cho cán bộ **cùng tư vấn hệ đó** đang ít việc nhất (nếu bật "Tự san sẻ" và cô A cho phép san sẻ). Thí sinh được báo rõ đã chuyển cho ai. Phòng Tuyển sinh bấm **San sẻ bớt** để chuyển phần vượt mức có sẵn, hoặc giao tay từng yêu cầu ở tab Câu hỏi chờ cán bộ. Gắn thẻ cán bộ với tài khoản (tab Đội ngũ tư vấn) để cán bộ tự thấy yêu cầu của mình.

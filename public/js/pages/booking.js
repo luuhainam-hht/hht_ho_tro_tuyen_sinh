@@ -160,7 +160,8 @@
     if (verified) return el('div', { class: 'otp-box otp-box--ok', id: 'otp-box' }, el('strong', {}, '✓ Số điện thoại đã được xác thực'), el('span', { class: 'small muted' }, ` (${state.otp.phone})`));
     const sent = state.otp.phone && state.otp.phone === normPhone(state.contact.contactPhone);
     return el('div', { class: 'otp-box', id: 'otp-box' },
-      el('p', { class: 'small mb-0' }, el('strong', {}, 'Xác thực số điện thoại: '), sent ? (state.otp.channel === 'ZALO' ? `mã 6 số đã gửi qua Zalo tới ${state.otp.phone} – mở Zalo để xem tin của Trường.` : `mã 6 số đã gửi tới ${state.otp.phone}.`) : (cfg.OTP_MODE === 'ZALO' || cfg.OTP_MODE === 'ZALO_SMS' ? 'bấm "Gửi mã OTP" để nhận mã qua Zalo (tin của Trường gửi tới số điện thoại trên).' : 'bấm "Gửi mã OTP" để nhận mã qua tin nhắn.')),
+      el('p', { class: 'small mb-0' }, el('strong', {}, 'Xác thực số điện thoại: '), sent ? (state.otp.channel === 'ZALO' ? `mã 6 số đã gửi qua Zalo tới ${state.otp.phone} – mở Zalo để xem tin của Trường.` : state.otp.channel === 'SMS' ? `mã 6 số đã gửi bằng tin nhắn SMS tới ${state.otp.phone}.` : `mã 6 số đã tạo cho ${state.otp.phone}.`) : 'chọn kênh nhận mã rồi bấm "Gửi mã OTP".'),
+      hht.otpChannel.picker(cfg.OTP_MODE),
       state.otp.demo && sent ? el('p', { class: 'note small mb-0' }, 'Chế độ chạy thử (chưa kết nối nhà mạng SMS) – mã của bạn: ', el('strong', {}, state.otp.demo)) : null,
       el('div', { class: 'otp-row' },
         el('button', { type: 'button', class: 'btn btn--sm', 'data-action': 'otp-send', id: 'otp-send' }, sent ? 'Gửi lại mã' : 'Gửi mã OTP'),
@@ -197,6 +198,7 @@
       otpBlock(),
       el('label', {}, el('span', {}, 'Địa chỉ thường trú ', el('span', { class: 'hint' }, '(không bắt buộc)')),
         el('input', { name: 'contactAddress', maxlength: '300', autocomplete: 'street-address', value: c.contactAddress || '', placeholder: 'Số nhà, thôn/xóm, xã/phường, tỉnh/thành phố' })),
+      hht.scoreField('academicScore', c.academicScore),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'consent', checked: Boolean(c.consent) }),
         el('span', {}, 'Tôi đồng ý để Nhà trường dùng thông tin liên hệ trên để nhắc lịch hẹn và hỗ trợ tuyển sinh.', star())),
       el('div', { class: 'btn-row' }, el('button', { type: 'button', class: 'btn', 'data-action': 'back' }, 'Quay lại'), el('button', { type: 'submit', class: 'btn btn--tag' }, 'Xác nhận đặt lịch')));
@@ -252,9 +254,9 @@
       if (!phoneOk(phone)) { toast('Số điện thoại chưa đúng (10 số, bắt đầu bằng 0)', 'error'); $('input[name="contactPhone"]')?.focus(); return; }
       b.disabled = true;
       try {
-        const r = await apiClient.post('/api/appointments/otp/send', { phone });
+        const r = await apiClient.post('/api/appointments/otp/send', { phone, channel: hht.otpChannel.get(cfg.OTP_MODE) });
         state.otp = { phone, token: null, sentAt: Date.now(), wait: r.resendAfterSeconds || 60, demo: r.demoCode || null, channel: r.channel || null };
-        toast(r.demoCode ? `Chế độ chạy thử – mã OTP: ${r.demoCode}` : r.channel === 'ZALO' ? 'Đã gửi mã qua Zalo – mở Zalo để xem' : 'Đã gửi mã OTP qua tin nhắn', 'ok');
+        toast(r.demoCode ? `Chế độ chạy thử (giả lập ${r.requested === 'SMS' ? 'SMS' : 'Zalo'}) – mã OTP: ${r.demoCode}` : r.channel === 'ZALO' ? 'Đã gửi mã qua Zalo – mở Zalo để xem' : 'Đã gửi mã OTP qua tin nhắn', 'ok');
         refreshOtp(); $('#otp-code')?.focus();
       } catch (e) {
         toast(e.message, 'error'); b.disabled = false;
@@ -280,13 +282,15 @@
       }
       if (f.contactPhone && !phoneOk(f.contactPhone)) { toast('Số điện thoại chưa đúng (10 số, bắt đầu bằng 0)', 'error'); return; }
       if (f.contactEmail && !form.contactEmail.checkValidity()) { toast('Email chưa đúng định dạng', 'error'); return; }
+      const academicScore = hht.readScore(f.academicScore);
+      if (Number.isNaN(academicScore)) { toast('Điểm học tập nhập từ 0 đến 10 (ví dụ 7.5), hoặc để trống', 'error'); form.academicScore.focus(); return; }
       const verified = state.otp.token && state.otp.phone === normPhone(f.contactPhone);
       if (otpOn() && f.contactPhone && !verified) { toast('Vui lòng xác thực số điện thoại bằng mã OTP trước khi đặt lịch', 'error'); $('#otp-send')?.focus(); return; }
       try {
         const a = await apiClient.post('/api/appointments', {
           audience: state.audience, majorCode: state.majorCode || null, slotId: state.slotId, confirmedDocCodes: [...state.confirmed],
           contactName: f.contactName?.trim() || null, contactPhone: f.contactPhone ? normPhone(f.contactPhone) : null, contactEmail: f.contactEmail?.trim() || null,
-          contactAddress: f.contactAddress?.trim() || null, consent, otpToken: verified ? state.otp.token : null,
+          contactAddress: f.contactAddress?.trim() || null, academicScore, consent, otpToken: verified ? state.otp.token : null,
         });
         state.step = 3;
         stepper();
