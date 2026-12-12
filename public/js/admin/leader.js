@@ -63,13 +63,13 @@
         el('section', { class: 'panel mt-m' }, el('h3', {}, 'Thí sinh đến từ đâu (nguồn truy cập)'),
           (() => {
             const src = r.sources || []; const max = Math.max(1, ...src.map((x) => x.total));
-            return src.length ? admin.table(['Nguồn', 'Đăng ký xét tuyển', 'Đặt lịch', 'Hỏi cán bộ', 'Tổng', ''], src.map((x) => {
+            return src.length ? admin.table(['Nguồn', 'Đăng ký xét tuyển', 'Đặt lịch', 'Hỏi cán bộ', 'Sự kiện', 'Tổng', ''], src.map((x) => {
               const bar = el('span', {}); bar.style.width = `${(x.total / max) * 100}%`;
-              return el('tr', {}, el('td', {}, el('strong', {}, SOURCE[x.source] || x.source)), el('td', {}, fmt(x.registrations)), el('td', {}, fmt(x.appointments)),
-                el('td', {}, fmt(x.consults)), el('td', {}, el('strong', {}, fmt(x.total))), el('td', { class: 'w-40' }, el('div', { class: 'load-bar' }, el('span', { class: 'load-track' }, bar))));
+              return el('tr', {}, el('td', {}, el('strong', {}, x.label || SOURCE[x.source] || x.source)), el('td', {}, fmt(x.registrations)), el('td', {}, fmt(x.appointments)),
+                el('td', {}, fmt(x.consults)), el('td', {}, fmt(x.events || 0)), el('td', {}, el('strong', {}, fmt(x.total))), el('td', { class: 'w-40' }, el('div', { class: 'load-bar' }, el('span', { class: 'load-track' }, bar))));
             })) : el('p', { class: 'small muted' }, 'Chưa có dữ liệu nguồn trong kỳ.');
           })(),
-          el('p', { class: 'tiny muted mt-s' }, 'Nguồn lấy từ đường dẫn thí sinh bấm vào lần đầu (Facebook, Zalo, Google…), giữ 30 ngày. Gắn ?utm_source=facebook vào đường dẫn đăng quảng cáo để đếm chính xác.')),
+          el('p', { class: 'tiny muted mt-s' }, 'Nguồn lấy từ đường dẫn thí sinh bấm vào lần đầu (Facebook, Zalo, Google…), giữ 30 ngày. Muốn đếm chính xác từng tờ rơi, băng rôn, bài đăng: tạo mã QR ở tab "Mã QR theo kênh".')),
         el('section', { class: 'panel mt-m' }, el('h3', {}, 'Hồ sơ theo khoa so với chỉ tiêu (cả năm tuyển sinh)'),
           admin.table(['Khoa', 'Số ngành', 'Chỉ tiêu', 'Đã đặt lịch', 'Đã nộp', 'Đạt chỉ tiêu'], r.faculties.map((f) => el('tr', {},
             el('td', {}, el('strong', {}, f.faculty)), el('td', {}, String(f.majors)), el('td', {}, fmt(f.quota)), el('td', {}, fmt(f.booked)), el('td', {}, fmt(f.attended)), el('td', {}, fillCell(f.fill)))))),

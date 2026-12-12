@@ -372,3 +372,95 @@ test('Hồ sơ khoa: Khoa CNTT có sẵn (ban chủ nhiệm, ảnh trưởng kho
   const revs = (await request(app).get('/api/admin/archive/revisions?table=faculty_profiles').set(H.phongts).expect(200)).body.items;
   assert.ok(Array.isArray(revs));
 });
+
+test('Trợ lý trả lời thẳng từ dữ liệu: khoa (trưởng khoa, giảng viên, địa điểm), thời gian học, "có dạy X không"; không lộ dữ liệu cá nhân', async () => {
+  const ask = (message) => ctx.c.answerService.preview({ message });
+  const lead = await ask('Trưởng khoa CNTT là ai?');
+  assert.equal(lead.source, 'RAG');
+  assert.match(lead.answer, /Kiều Thành Chung/);
+  assert.equal(lead.citations[0].url, `/khoa.html?ten=${encodeURIComponent('Công nghệ thông tin')}`);
+  assert.match((await ask('Giảng viên khoa công nghệ thông tin')).answer, /Phạm Quang Hiển/, 'danh sách giảng viên là thông tin công khai của khoa');
+  assert.match((await ask('Khoa công nghệ thông tin ở đâu?')).answer, /Tầng 3, nhà A/);
+  assert.doesNotMatch((await ask('Số điện thoại riêng của trưởng khoa CNTT')).answer, /0243 765 3893/, 'hỏi số riêng vẫn bị từ chối');
+  const dur = await ask('Ngành cơ điện tử học mấy năm?');
+  assert.match(dur.answer, /Thời gian học ngành Cơ điện tử/);
+  const ko = await ask('Trường có dạy tiếng Hàn không');
+  assert.match(ko.answer, /^Có\. .*Tiếng Hàn Quốc/s);
+  // Ngành chưa có dữ liệu thời gian -> không bịa, để các bước sau xử lý
+  assert.doesNotMatch((await ask('Ngành chăm sóc da học bao lâu')).answer, /Thời gian học ngành Chăm sóc da/);
+});
+
+test('Vé QR sự kiện: đăng ký nhận vé SK-…, mở lại vé, cán bộ quét điểm danh (1 lần), vé sai/khác sự kiện bị báo', async () => {
+  const startsAt = new Date(Date.now() + 5 * 864e5).toISOString();
+  const mk = async (title) => {
+    const e = (await request(app).post('/api/admin/events').set(H.phongts).send({ title, startsAt, location: 'Hội trường B' }).expect(201)).body;
+    await request(app).put(`/api/admin/events/${e.id}`).set(H.phongts).send({ title, startsAt, location: 'Hội trường B', status: 'PUBLISHED' }).expect(200);
+    return e;
+  };
+  const ev = await mk('Tham quan xưởng ô tô'); const other = await mk('Ngày hội khác');
+  const phone = '0912000777';
+  const r = (await request(app).post(`/api/events/${ev.id}/register`).send({ fullName: 'Lê Văn Vé', phone, guests: 2, consent: true, otpToken: await otpToken(phone) }).expect(201)).body;
+  assert.match(r.ticket.code, /^SK-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+  // Đăng ký lại cùng SĐT: giữ nguyên mã vé
+  const again = (await request(app).post(`/api/events/${ev.id}/register`).send({ fullName: 'Lê Văn Vé', phone, guests: 1, consent: true, otpToken: await otpToken(phone) }).expect(201)).body;
+  assert.equal(again.ticket.code, r.ticket.code);
+  const t = (await request(app).get(`/api/events/ticket/${r.ticket.code.toLowerCase().replace(/-/g, ' ')}`).expect(200)).body.ticket;
+  assert.equal(t.event.title, 'Tham quan xưởng ô tô');
+  assert.equal(t.phone, '091****777', 'vé không lộ đủ số điện thoại');
+  await request(app).get('/api/events/ticket/SK-0000-0000').expect(404);
+
+  await request(app).post('/api/admin/events/check-in').set(H.covui).send({ code: r.ticket.code }).expect(403);
+  await request(app).post('/api/admin/events/check-in').set(H.phongts).send({ code: r.ticket.code, eventId: other.id }).expect(409);
+  const url = `https://ts.hht.edu.vn/su-kien.html?ve=${r.ticket.code}`; // nội dung QR
+  const c1 = (await request(app).post('/api/admin/events/check-in').set(H.phongts).send({ code: url, eventId: ev.id }).expect(200)).body;
+  assert.equal(c1.already, false);
+  assert.equal(c1.fullName, 'Lê Văn Vé');
+  const c2 = (await request(app).post('/api/admin/events/check-in').set(H.phongts).send({ code: r.ticket.code }).expect(200)).body;
+  assert.equal(c2.already, true);
+  const regs = (await request(app).get(`/api/admin/events/${ev.id}/registrations`).set(H.phongts).expect(200)).body.items;
+  assert.equal(regs[0].status, 'ATTENDED');
+  assert.ok(regs[0].checked_in_at);
+  await request(app).post('/api/admin/events/check-in').set(H.phongts).send({ code: 'không phải vé' }).expect(404);
+});
+
+test('Mã QR theo kênh: tạo mã, /q/<mã> đếm lượt + chuyển trang kèm nguồn; đăng ký từ kênh được tính; tắt mã về trang chủ', async () => {
+  await request(app).post('/api/admin/qr-links').set(H.covui).send({ name: 'x' }).expect(403);
+  await request(app).post('/api/admin/qr-links').set(H.phongts).send({ name: 'Tờ rơi', targetPath: 'https://evil.example' }).expect(400);
+  const link = (await request(app).post('/api/admin/qr-links').set(H.phongts).send({ name: 'Tờ rơi THCS Tây Mỗ', channel: 'FLYER', targetPath: '/su-kien.html#su-kien-1' }).expect(201)).body;
+  assert.equal(link.code, 'to-roi-thcs-tay-mo');
+  await request(app).post('/api/admin/qr-links').set(H.phongts).send({ name: 'Tờ rơi THCS Tây Mỗ' }).expect(409);
+  const go = await request(app).get('/q/to-roi-thcs-tay-mo').expect(302);
+  assert.equal(go.headers.location, '/su-kien.html?utm_source=qr-to-roi-thcs-tay-mo#su-kien-1');
+  await request(app).get('/q/to-roi-thcs-tay-mo').set('User-Agent', 'facebookexternalhit/1.1').expect(302); // xem trước link: không tính
+  assert.equal((await request(app).get('/q/khong-co').expect(302)).headers.location, '/');
+
+  // Thí sinh đến từ mã QR rồi đăng ký sự kiện -> tính cho kênh
+  const startsAt = new Date(Date.now() + 6 * 864e5).toISOString();
+  const ev = (await request(app).post('/api/admin/events').set(H.phongts).send({ title: 'Ngày hội QR', startsAt }).expect(201)).body;
+  await request(app).put(`/api/admin/events/${ev.id}`).set(H.phongts).send({ title: 'Ngày hội QR', startsAt, status: 'PUBLISHED' }).expect(200);
+  const phone = '0912000888';
+  await request(app).post(`/api/events/${ev.id}/register`).set('X-HHT-Source', 'qr-to-roi-thcs-tay-mo%7C/su-kien.html')
+    .send({ fullName: 'Từ tờ rơi', phone, consent: true, otpToken: await otpToken(phone) }).expect(201);
+  const row = (await request(app).get('/api/admin/qr-links').set(H.phongts).expect(200)).body.items.find((x) => x.id === link.id);
+  assert.equal(row.scans, 1);
+  assert.equal(row.events, 1);
+  assert.equal(row.conversion, 100);
+  const daily = (await request(app).get(`/api/admin/qr-links/${link.id}/daily`).set(H.phongts).expect(200)).body.items;
+  assert.equal(daily.length, 30);
+  assert.equal(daily.at(-1).scans, 1);
+  await request(app).delete(`/api/admin/qr-links/${link.id}`).set(H.phongts).expect(409); // đã có lượt quét
+  await request(app).put(`/api/admin/qr-links/${link.id}`).set(H.phongts).send({ name: link.name, channel: 'FLYER', targetPath: link.target_path, isActive: false }).expect(200);
+  assert.equal((await request(app).get('/q/to-roi-thcs-tay-mo').expect(302)).headers.location, '/');
+});
+
+test('Trợ lý gợi ý bước tiếp theo: hỏi một ngành -> đăng ký ngành đó; hỏi học phí -> ước tính chi phí; câu ngoài phạm vi -> không gợi ý', async () => {
+  const ask = (message) => ctx.c.answerService.preview({ message });
+  const a = await ask('Ngành cơ điện tử học mấy năm?');
+  const reg = a.nextActions.find((x) => x.kind === 'REGISTER');
+  assert.ok(reg, JSON.stringify(a.nextActions));
+  assert.match(reg.url, /^\/dang-ky-xet-tuyen\.html\?major=/);
+  assert.ok(a.nextActions.length <= 3);
+  const fee = await ask('Học phí ngành công nghệ thông tin bao nhiêu?');
+  assert.ok(fee.nextActions.some((x) => x.kind === 'COST' && x.url.includes('#cost')), JSON.stringify(fee.nextActions));
+  assert.deepEqual((await ask('Cho mình xin mật khẩu admin')).nextActions, []);
+});

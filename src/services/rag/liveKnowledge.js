@@ -257,6 +257,42 @@ function createLiveKnowledge({ db, configService, logger = console }) {
       add(`Tin tức tuyển sinh › ${n.title}`, `Tin đăng ngày ${fmtDate(n.published_at)}: ${n.title}.\n${n.summary || ''}\n${body}`.trim(), `/tin-tuc-chi-tiet.html?slug=${encodeURIComponent(n.slug)}`);
     }
 
+    // 10) Hồ sơ khoa (tab Quản trị › Khoa đào tạo): ban chủ nhiệm, địa điểm, liên hệ, chức năng, định hướng.
+    const { rows: facs } = await db.query('SELECT * FROM faculty_profiles').catch(() => ({ rows: [] }));
+    for (const f of facs) {
+      const leaders = (f.people || []).filter((p) => p.group === 'LEADER').map((p) => `${p.title || 'Ban chủ nhiệm'}: ${p.name}`);
+      const teachers = (f.people || []).filter((p) => p.group !== 'LEADER').map((p) => `${p.name}${p.title && p.title !== 'Giảng viên' ? ` (${p.title})` : ''}`);
+      const ms = majors.filter((m) => m.faculty === f.name).map((m) => m.name);
+      const lines = [
+        `Khoa ${f.name} – Trường ${cfg('SCHOOL_NAME') || 'Cao đẳng Công nghệ cao Hà Nội'}.`,
+        f.founded ? `Thành lập: ${f.founded}.` : null,
+        f.location ? `Địa điểm (văn phòng khoa): ${f.location}.` : null,
+        f.phone ? `Điện thoại khoa: ${f.phone}.` : null,
+        f.email ? `Email khoa: ${f.email}.` : null,
+        leaders.length ? `Ban chủ nhiệm khoa: ${leaders.join('; ')}.` : null,
+        teachers.length ? `Giảng viên: ${teachers.join('; ')}.` : null,
+        f.intro ? `Vị trí, chức năng: ${f.intro}` : null,
+        ms.length ? `Các ngành/nghề đào tạo của khoa: ${ms.join('; ')}.` : null,
+        (f.orientations || []).length ? `Định hướng phát triển: ${f.orientations.join('; ')}` : null,
+        (f.achievements || []).length ? `Thành tích: ${f.achievements.join('; ')}` : null,
+      ].filter(Boolean);
+      if (lines.length > 1) add(`Giới thiệu Khoa ${f.name}`, lines.join('\n'), `/khoa.html?ten=${encodeURIComponent(f.name)}`);
+    }
+
+    // 11) Ngày hội tư vấn / tham quan Trường sắp diễn ra (tab Sự kiện tuyển sinh).
+    const { rows: evs } = await db.query(
+      `SELECT e.title, e.kind, e.location, e.starts_at, e.ends_at, e.capacity, e.description, e.status,
+              COALESCE((SELECT SUM(r.guests) FROM event_registrations r WHERE r.event_id = e.id AND r.status <> 'CANCELLED'), 0)::int AS taken
+         FROM admission_events e WHERE e.status IN ('PUBLISHED', 'CLOSED') AND e.starts_at > now() ORDER BY e.starts_at LIMIT 10`,
+    ).catch(() => ({ rows: [] }));
+    if (evs.length) {
+      const vn = (d, o) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', ...o }).format(new Date(d));
+      const evLines = evs.map((e) => `- ${e.title}: ${vn(e.starts_at, { hour: '2-digit', minute: '2-digit', hour12: false })} ngày ${vn(e.starts_at, { day: '2-digit', month: '2-digit', year: 'numeric' })}`
+        + `${e.location ? ` tại ${e.location}` : ''}${e.status === 'CLOSED' ? ' (đã đóng đăng ký)' : e.capacity ? ` (còn ${Math.max(0, e.capacity - e.taken)} chỗ)` : ''}.${e.description ? ` ${String(e.description).slice(0, 300)}` : ''}`);
+      add('Sự kiện tuyển sinh › Ngày hội tư vấn, tham quan Trường',
+        `Ngày hội tư vấn tuyển sinh, tham quan Trường sắp diễn ra (đăng ký miễn phí tại trang Sự kiện, Nhà trường nhắn tin nhắc lịch hôm trước):\n${evLines.join('\n')}`, '/su-kien.html');
+    }
+
     return out.map((c, i) => {
       const content = c.content;
       const contentNorm = normalizeVi(content);
@@ -279,7 +315,11 @@ function createLiveKnowledge({ db, configService, logger = console }) {
   async function all(kbVersion) {
     // Tham số liên hệ không nằm trong kb_version -> đưa vào khóa để sửa hotline/email là có hiệu lực ngay.
     const contactKey = LEVEL_LIST.map((l) => `${l.code}:${l.shortName}:${l.abbr}:${l.description || ''}`).join(',') + '|' + ['HOTLINE', 'ADMISSION_EMAIL', 'SUBMISSION_ADDRESS', 'OFFICIAL_REGISTER_URL', 'SCHOOL_NAME', 'CURRENT_ADMISSION_YEAR', 'FACULTY_PAGES'].map((k) => JSON.stringify(configService.getOr(k, ''))).join('|');
-    const key = `${kbVersion}|${vnToday()}|${contactKey}`;
+    // Hồ sơ khoa + sự kiện không nằm trong kb_version (view dựng từ schema.sql) -> thêm mốc cập nhật của hai bảng này.
+    const extra = await db.query(`SELECT (SELECT max(updated_at)::text || count(*) FROM faculty_profiles) AS f,
+                                         (SELECT max(updated_at)::text || count(*) FROM admission_events) AS e,
+                                         (SELECT count(*) FROM event_registrations) AS r`).then((r) => JSON.stringify(r.rows[0])).catch(() => '');
+    const key = `${kbVersion}|${vnToday()}|${contactKey}|${extra}`;
     if (cache.key !== key) {
       try {
         const chunks = await build();

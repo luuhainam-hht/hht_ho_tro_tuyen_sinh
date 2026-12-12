@@ -483,7 +483,7 @@
     const people = (g) => (f.people || []).filter((p) => p.group === g);
     const card = (p) => el('div', { class: 'fac-person' },
       p.photoUrl ? el('img', { src: p.photoUrl, alt: `Ảnh ${p.name}`, loading: 'lazy', decoding: 'async' }) : el('span', { class: 'fac-person__ph', 'aria-hidden': 'true' }, (p.name.split(' ').pop() || '?')[0]),
-      el('div', {}, el('strong', {}, p.name), p.title ? el('small', {}, p.title) : null, p.note ? el('small', { class: 'muted' }, p.note) : null));
+      el('div', {}, el('strong', { title: p.name }, p.name), p.title ? el('small', {}, p.title) : null, p.note ? el('small', { class: 'muted' }, p.note) : null));
     const photos = [...(f.coverUrl ? [{ url: f.coverUrl, caption: `Khoa ${f.name}` }] : []), ...(f.gallery || []).filter((g) => g.url !== f.coverUrl)];
     const open = (i) => {
       const img = el('img', { alt: '' }); const cap = el('p', { class: 'small mb-0' });
@@ -495,23 +495,30 @@
       dlg.addEventListener('close', () => dlg.remove());
       document.body.append(dlg); show(); dlg.showModal();
     };
-    return el('div', { class: 'faculty-view' },
-      heading ? el('h2', {}, `Khoa ${f.name}`) : null,
-      info.length ? el('dl', { class: 'fac-info' }, info.map(([k, v]) => el('div', {}, el('dt', {}, k), el('dd', {}, v)))) : null,
-      people('LEADER').length ? [el('h3', {}, 'Ban chủ nhiệm khoa'), el('div', { class: 'fac-people fac-people--lead' }, people('LEADER').map(card))] : null,
-      f.intro ? [el('h3', {}, 'Vị trí, chức năng'), el('p', { class: 'pre-line' }, f.intro)] : null,
-      (f.majors || []).length ? [el('h3', {}, 'Các nghề đào tạo của khoa'), el('div', { class: 'fac-majors' }, f.majors.map((m) => el('a', {
+    // Chia thành các tab nhỏ để thí sinh không phải cuộn dài; tab nào không có dữ liệu thì ẩn.
+    const tabs = [
+      { id: 'gioi-thieu', label: 'Giới thiệu', render: () => el('div', {},
+        info.length ? el('dl', { class: 'fac-info' }, info.map(([k, v]) => el('div', {}, el('dt', {}, k), el('dd', {}, v)))) : null,
+        f.intro ? [el('h3', {}, 'Vị trí, chức năng'), el('p', { class: 'pre-line' }, f.intro)] : null,
+        f.websiteUrl ? el('p', { class: 'small mt-m' }, el('a', { href: f.websiteUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Trang khoa trên website trường ↗')) : null) },
+      (f.people || []).length ? { id: 'doi-ngu', label: 'Ban chủ nhiệm & giảng viên', count: f.people.length, render: () => el('div', {},
+        people('LEADER').length ? [el('h3', { class: 'mt-0' }, 'Ban chủ nhiệm khoa'), el('div', { class: 'fac-people fac-people--lead' }, people('LEADER').map(card))] : null,
+        people('TEACHER').length ? [el('h3', {}, 'Giảng viên'), el('div', { class: 'fac-people' }, people('TEACHER').map(card))] : null) } : null,
+      (f.majors || []).length ? { id: 'nghe', label: 'Nghề đào tạo', count: f.majors.length, render: () => el('div', { class: 'fac-majors' }, f.majors.map((m) => el('a', {
         class: `fac-major${m.code === current ? ' is-on' : ''}`, href: `/nganh-chi-tiet.html?code=${encodeURIComponent(m.code)}`, 'aria-current': m.code === current ? 'page' : null },
-      el('strong', {}, m.name), el('small', {}, `${(m.levels || []).map((l) => LEVEL_SHORT[l] || l).join(' · ')}${m.code === current ? ' — đang xem' : ''}`))))] : null,
-      (f.orientations || []).length ? [el('h3', {}, 'Định hướng phát triển'), el('ul', { class: 'check-list' }, f.orientations.map((x) => el('li', {}, x)))] : null,
-      (f.achievements || []).length ? [el('h3', {}, 'Thành tích nổi bật'), el('ul', {}, f.achievements.map((x) => el('li', {}, x)))] : null,
-      people('TEACHER').length ? [el('h3', {}, 'Giảng viên'), el('div', { class: 'fac-people' }, people('TEACHER').map(card))] : null,
-      photos.length ? [el('h3', {}, 'Hình ảnh của khoa'), el('div', { class: 'gallery' }, photos.map((g, i) => {
+      el('strong', {}, m.name), el('small', {}, `${(m.levels || []).map((l) => LEVEL_SHORT[l] || l).join(' · ')}${m.code === current ? ' — đang xem' : ''}`)))) } : null,
+      (f.orientations || []).length || (f.achievements || []).length ? { id: 'dinh-huong', label: 'Định hướng & thành tích', render: () => el('div', {},
+        (f.orientations || []).length ? [el('h3', { class: 'mt-0' }, 'Định hướng phát triển'), el('ul', { class: 'check-list' }, f.orientations.map((x) => el('li', {}, x)))] : null,
+        (f.achievements || []).length ? [el('h3', {}, 'Thành tích nổi bật'), el('ul', {}, f.achievements.map((x) => el('li', {}, x)))] : null) } : null,
+      photos.length ? { id: 'anh', label: 'Hình ảnh', count: photos.length, render: () => el('div', { class: 'gallery' }, photos.map((g, i) => {
         const b = el('button', { type: 'button', class: 'gallery-item' }, el('img', { src: g.url, alt: g.caption || `Ảnh Khoa ${f.name}`, loading: 'lazy', decoding: 'async' }), g.caption ? el('span', {}, g.caption) : null);
         b.addEventListener('click', () => open(i));
         return b;
-      }))] : null,
-      f.websiteUrl ? el('p', { class: 'small mt-m' }, el('a', { href: f.websiteUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Trang khoa trên website trường ↗')) : null);
+      })) } : null,
+    ].filter(Boolean);
+    return el('div', { class: 'faculty-view' },
+      heading ? el('h2', {}, `Khoa ${f.name}`) : null,
+      tabsView(tabs, { hash: false, cls: 'tabs--pill' }));
   }
   /** Thẻ liên hệ khoa (cột phải trang ngành). */
   function facultyContact(f) {

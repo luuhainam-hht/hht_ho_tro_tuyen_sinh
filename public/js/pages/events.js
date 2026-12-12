@@ -48,6 +48,42 @@
     return form;
   }
 
+  // ---------- Vé QR ----------
+  const TICKET_KEY = 'hht.tickets';
+  const savedTickets = () => { try { return JSON.parse(localStorage.getItem(TICKET_KEY) || '[]').filter((t) => t && /^SK-/.test(t.code)); } catch { return []; } };
+  function rememberTicket(t) {
+    try { localStorage.setItem(TICKET_KEY, JSON.stringify([t, ...savedTickets().filter((x) => x.code !== t.code)].slice(0, 5))); } catch { /* chế độ riêng tư */ }
+  }
+  function ticketPanel(t) {
+    const ev = { title: t.event.title, when: when(t.event), location: t.event.location };
+    const st = t.event.cancelled ? el('span', { class: 'badge badge--stop' }, 'Sự kiện đã hủy')
+      : t.status === 'ATTENDED' ? el('span', { class: 'badge badge--go' }, `Đã điểm danh${t.checkedInAt ? ` lúc ${vn(t.checkedInAt, { hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}`)
+        : t.status === 'CANCELLED' ? el('span', { class: 'badge badge--stop' }, 'Đã hủy đăng ký') : el('span', { class: 'badge' }, 'Đã đăng ký');
+    return el('article', { class: 'panel ticket-panel mb-m' },
+      el('div', { class: 'ticket-panel__info' },
+        el('p', { class: 'small mb-0' }, el('strong', {}, 'Vé tham dự của em'), ' ', st),
+        el('h2', { class: 'mt-s' }, t.event.title),
+        el('p', { class: 'mb-0' }, `🗓 ${ev.when}`),
+        t.event.location ? el('p', { class: 'mb-0' }, `📍 ${t.event.location}`) : null,
+        el('p', { class: 'small muted' }, `${t.fullName || ''}${t.phone ? ` · ${t.phone}` : ''} · ${t.guests} người`)),
+      window.hhtQr ? hhtQr.eventTicketQr({ code: t.code, fullName: t.fullName, guests: t.guests }, ev) : el('p', {}, `Mã vé: ${t.code}`));
+  }
+  async function showTickets() {
+    const host = $('#my-tickets');
+    const fromUrl = hht.params().get('ve');
+    const codes = [...new Set([fromUrl, ...savedTickets().map((t) => t.code)].filter(Boolean))].slice(0, 3);
+    const out = [];
+    for (const code of codes) {
+      try {
+        const { ticket } = await apiClient.get(`/api/events/ticket/${encodeURIComponent(code)}`);
+        // Vé của sự kiện đã qua hơn 1 ngày: không hiện nữa (trừ khi mở bằng đường dẫn vé).
+        if (code === fromUrl || new Date(ticket.event.endsAt || ticket.event.startsAt) > Date.now() - 864e5) out.push(ticketPanel(ticket));
+        if (code === fromUrl) rememberTicket({ code: ticket.code });
+      } catch (e) { if (code === fromUrl) out.push(el('p', { class: 'note note--stop' }, e.message)); }
+    }
+    host.replaceChildren(...out);
+  }
+
   function render() {
     const host = $('#events');
     if (!events.length) {
@@ -106,8 +142,10 @@
         state.open = null; state.otp.token = null;
         events = events.map((i) => (i.id === r.event.id ? { ...i, ...r.event } : i));
         render();
+        if (r.ticket) rememberTicket({ code: r.ticket.code });
         $(`#su-kien-${f.dataset.id}`).append(el('div', { class: 'note note--go mt-s' }, el('strong', {}, r.updated ? 'Đã cập nhật đăng ký của em. ' : 'Đăng ký thành công! '),
-          `Hẹn gặp em ${when(e)}${e.location ? ` tại ${e.location}` : ''}. Chiều hôm trước Nhà trường sẽ nhắn tin nhắc lịch.`));
+          `Hẹn gặp em ${when(e)}${e.location ? ` tại ${e.location}` : ''}. Chiều hôm trước Nhà trường sẽ nhắn tin nhắc lịch.`),
+        r.ticket && window.hhtQr ? hhtQr.eventTicketQr(r.ticket, { title: e.title, when: when(e), location: e.location }) : null);
         toast('Đã đăng ký tham dự', 'ok');
       } catch (e) {
         btn.disabled = false; toast(e.message, 'error');
@@ -122,6 +160,7 @@
       cfg = meta.config || {};
       events = list.items || [];
       render();
+      showTickets();
       const id = /su-kien-(\d+)/.exec(location.hash)?.[1];
       if (id) $(`#su-kien-${id}`)?.scrollIntoView();
     } catch (e) { $('#events').replaceChildren(el('p', { class: 'note note--stop' }, e.message)); }

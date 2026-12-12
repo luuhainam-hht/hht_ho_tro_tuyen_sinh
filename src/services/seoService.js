@@ -149,7 +149,7 @@ function createSeoService({ db, env, configService, logger = console }) {
     ].join('\n');
   }
 
-  const robots = (req) => ['User-agent: *', 'Allow: /', 'Disallow: /admin', 'Disallow: /admin.html', 'Disallow: /api/', 'Disallow: /hen.html', '', `Sitemap: ${baseUrl(req)}/sitemap.xml`, ''].join('\n');
+  const robots = (req) => ['User-agent: *', 'Allow: /', 'Disallow: /admin', 'Disallow: /admin.html', 'Disallow: /api/', 'Disallow: /hen.html', 'Disallow: /q/', '', `Sitemap: ${baseUrl(req)}/sitemap.xml`, ''].join('\n');
 
   return { decorate, sitemap, robots, pageMeta };
 }

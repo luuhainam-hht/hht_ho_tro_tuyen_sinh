@@ -266,15 +266,19 @@ function createAnalyticsService({ db, configService, llm = null, logger = consol
                   FROM generate_series(?::date, ?::date, interval '1 day') d`, [from, to]),
       db.query(`SELECT channel, COUNT(*)::int AS n FROM handoff_requests WHERE ${day('created_at')} GROUP BY 1`, [from, to]).catch(() => ({ rows: [] })),
       // Nguồn thí sinh (Facebook, Google, Zalo…): đếm theo từng loại hành động trong kỳ.
-      db.query(`SELECT COALESCE(NULLIF(src, ''), 'direct') AS source,
+      // Mã QR theo kênh (nguồn 'qr-<mã>') hiện bằng tên kênh Phòng Tuyển sinh đặt.
+      db.query(`SELECT g.*, (SELECT 'QR · ' || t.name FROM tracking_links t WHERE 'qr-' || t.code = g.source) AS label
+                  FROM (SELECT COALESCE(NULLIF(src, ''), 'direct') AS source,
                        COUNT(*) FILTER (WHERE kind = 'REG')::int AS registrations,
                        COUNT(*) FILTER (WHERE kind = 'APPT')::int AS appointments,
                        COUNT(*) FILTER (WHERE kind = 'HANDOFF')::int AS consults,
+                       COUNT(*) FILTER (WHERE kind = 'EVENT')::int AS events,
                        COUNT(*)::int AS total
                   FROM (SELECT source AS src, 'REG' AS kind, created_at FROM online_registrations
                         UNION ALL SELECT source, 'APPT', created_at FROM appointments
-                        UNION ALL SELECT source, 'HANDOFF', created_at FROM handoff_requests) x
-                 WHERE ${day('created_at')} GROUP BY 1 ORDER BY total DESC`, [from, to]).catch(() => ({ rows: [] })),
+                        UNION ALL SELECT source, 'HANDOFF', created_at FROM handoff_requests
+                        UNION ALL SELECT source, 'EVENT', created_at FROM event_registrations) x
+                 WHERE ${day('created_at')} GROUP BY 1) g ORDER BY total DESC`, [from, to]).catch(() => ({ rows: [] })),
     ]);
     const change = (a, b) => (b ? Math.round(((a - b) / b) * 1000) / 10 : (a ? null : 0));
     const facMap = new Map();

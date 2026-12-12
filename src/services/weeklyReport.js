@@ -36,7 +36,7 @@ function createWeeklyReport({ analyticsService, healthMonitor, configService, db
       `• Câu hỏi chờ cán bộ: ${r.handoff?.backlog ?? 0} (quá 24 giờ: ${r.handoff?.overdue ?? 0}, chưa phân công: ${r.handoff?.unassigned ?? 0})`,
     ];
     const src = (r.sources || []).slice(0, 4);
-    if (src.length) lines.push('', `Nguồn thí sinh: ${src.map((s) => `${SOURCE[s.source] || s.source} ${s.total}`).join(' · ')}`);
+    if (src.length) lines.push('', `Nguồn thí sinh: ${src.map((s) => `${s.label || SOURCE[s.source] || s.source} ${s.total}`).join(' · ')}`);
     const top = (r.majors || []).filter((m) => m.booked_period).sort((a, b) => b.booked_period - a.booked_period).slice(0, 3);
     if (top.length) lines.push(`Ngành nhiều lịch hẹn nhất: ${top.map((m) => `${m.name} (${m.booked_period})`).join(', ')}`);
     lines.push('', 'Xem chi tiết: Trang quản trị › Báo cáo lãnh đạo.');

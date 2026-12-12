@@ -128,7 +128,7 @@ function faqMissingAspect(question, faq) {
 }
 
 function createAnswerService({
-  db, configService, llm, faqMatcher, retriever, ruleAssistant, classifier, broadcast, logger = console,
+  db, configService, llm, faqMatcher, retriever, ruleAssistant, classifier, broadcast, logger = console, dataAnswerer = null, nextActions = null,
   securityGuard = createSecurityGuard(),
 }) {
   let sourceMap = { version: null, map: new Map() };
@@ -311,6 +311,15 @@ function createAnswerService({
    */
   async function compose({ sessionId, question, majorContext, dryRun = false, trace = null, pre = null }) {
     const t = trace || {};
+    const asData = (data, cls) => ({
+      source: 'RAG', answerMode: 'EXTRACTIVE', answer: data.answer, citations: data.citations, topScore: 1, citedChunkIds: [],
+      ...cls, intent: data.intent || cls.intent, topics: data.intent ? [data.intent] : cls.topics, majorCodes: data.majorCodes?.length ? data.majorCodes : cls.majorCodes,
+    });
+    // "Giảng viên khoa CNTT", "số điện thoại khoa CNTT": thông tin công khai của khoa (trang Khoa), không phải dữ liệu cá nhân.
+    if (dataAnswerer && securityGuard.classifyPersonalProbe(question) === 'PERSONAL') {
+      const pub = await dataAnswerer.tryAnswer(question, { facultyOnly: true });
+      if (pub) { t.data = 'GIOI_THIEU'; return asData(pub, classifier.classify(question)); }
+    }
     // Bảo mật: câu hỏi dò bí mật/prompt injection -> từ chối ngay, không gửi cho AI, không tra Internet.
     if (securityGuard.detectSecretProbe(question)) {
       t.security = { blocked: true, kind: securityGuard.classifyPersonalProbe(question) || 'SYSTEM' };
@@ -334,6 +343,11 @@ function createAnswerService({
       }
       return { source: 'RULE', answer: rule.answer, citations: [], intent: rule.intent, topics: [], majorCodes: [] };
     }
+
+    // b2) Trả lời thẳng từ dữ liệu tuyển sinh (khoa, thời gian học, việc làm, sự kiện…) – chính xác, không tốn lượt AI.
+    const data = dataAnswerer ? await dataAnswerer.tryAnswer(question, { majorCode: majorContext?.code || null }) : null;
+    t.data = data ? data.intent || true : false;
+    if (data) return asData(data, cls);
 
     const kbVersion = pre?.kbVersion ?? await kbDocumentRepository.kbVersion(db);
     const queryEmbedding = llmOn && geminiOn() ? await safeEmbedQuery(question) : null;
@@ -520,6 +534,7 @@ function createAnswerService({
       logger.error('[answer] lỗi khi soạn câu trả lời:', err);
       reply = { source: 'FALLBACK', answer: fallbackText(), citations: [], handoffSuggested: true, intent: 'ERROR', topics: [], majorCodes: [] };
     }
+    const actions = nextActions ? await nextActions.suggest({ question: masked, reply, majorContext }) : [];
     const latencyMs = Date.now() - startedAt;
 
     let messageId = null;
@@ -545,6 +560,7 @@ function createAnswerService({
       webMode: reply.webMode ?? null,
       citations: reply.citations,
       suggestions: reply.suggestions ?? [],
+      nextActions: actions,
       handoffSuggested: Boolean(reply.handoffSuggested) && configService.get('HANDOFF_ENABLED'),
       topics: reply.topics,
       majorCodes: reply.majorCodes,
@@ -559,8 +575,9 @@ function createAnswerService({
     const trace = {};
     const reply = secure(await compose({ sessionId: null, question: forMatching(masked) || masked, majorContext: null, dryRun: true, trace }));
     trace.security = { ...(trace.security || {}), redacted: Boolean(reply.redacted) };
+    const actions = nextActions ? await nextActions.suggest({ question: masked, reply }) : [];
     return {
-      answer: reply.answer, source: reply.source, answerMode: reply.answerMode ?? null, citations: reply.citations,
+      answer: reply.answer, source: reply.source, answerMode: reply.answerMode ?? null, citations: reply.citations, nextActions: actions, majorCodes: reply.majorCodes || [],
       topScore: reply.topScore ?? null, latencyMs: Date.now() - startedAt, trace,
     };
   }

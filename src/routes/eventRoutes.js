@@ -2,7 +2,8 @@
 /**
  * Sự kiện tuyển sinh (Ngày hội tư vấn, tham quan Trường):
  *   GET  /api/events                  danh sách sự kiện đang/ sắp diễn ra (công khai)
- *   POST /api/events/:id/register     thí sinh đăng ký tham dự (OTP như đặt lịch)
+ *   POST /api/events/:id/register     thí sinh đăng ký tham dự (OTP như đặt lịch), nhận vé QR
+ *   GET  /api/events/ticket/:code     mở lại vé (mã SK-XXXX-XXXX)
  *   /api/admin/events                 Phòng Tuyển sinh: thêm/sửa/hủy, danh sách người đăng ký, điểm danh, xuất CSV
  */
 const express = require('express');
@@ -19,6 +20,7 @@ const csvCell = (x) => {
 function publicEventRoutes({ eventService, limits }) {
   const r = express.Router();
   r.get('/', ah(async (_req, res) => res.json({ items: await eventService.publicList() })));
+  r.get('/ticket/:code', limits.codeLookup, ah(async (req, res) => res.set('Cache-Control', 'no-store').json({ ticket: await eventService.ticket(req.params.code) })));
   r.post('/:id/register', limits.eventRegister, ah(async (req, res) => res.status(201).json(await eventService.register(v.idParam(req.params), {
     fullName: v.str(req.body, 'fullName', { label: 'Họ và tên', max: 100 }),
     phone: v.phone(req.body, 'phone'),
@@ -46,6 +48,9 @@ function adminEventRoutes({ eventService }) {
     status: v.str(req.body, 'status', { max: 20 }),
   });
   r.get('/', ah(async (_req, res) => res.json({ items: await eventService.adminList(), kinds: eventService.KINDS, statuses: eventService.STATUSES })));
+  r.post('/check-in', ah(async (req, res) => res.json(await eventService.checkIn(v.str(req.body, 'code', { label: 'Mã vé', required: true, max: 200 }), {
+    eventId: v.int(req.body, 'eventId', { min: 1 }), ...ctx(req),
+  }))));
   r.get('/remind-due', ah(async (_req, res) => res.json(await eventService.remindDue())));
   r.put('/registrations/:id/reminded', ah(async (req, res) => res.json(await eventService.markReminded(v.idParam(req.params), ctx(req)))));
   r.post('/', ah(async (req, res) => res.status(201).json(await eventService.save(null, body(req), ctx(req)))));

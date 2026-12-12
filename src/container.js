@@ -20,6 +20,8 @@ const { createFaqMatcher } = require('./services/faqMatcher');
 const { createRetriever } = require('./services/rag/retriever');
 const { createLiveKnowledge } = require('./services/rag/liveKnowledge');
 const { createAnswerService } = require('./services/rag/answerService');
+const { createDataAnswerer } = require('./services/rag/dataAnswerer');
+const { createNextActions } = require('./services/rag/nextActions');
 const { createSecurityGuard } = require('./services/securityGuard');
 const { createGroqClient } = require('./services/ai/groqClient');
 const { createMindtekClient } = require('./services/ai/mindtekClient');
@@ -53,6 +55,7 @@ const { createEventService } = require('./services/eventService');
 const { createProspectService } = require('./services/prospectService');
 const { createSeoService } = require('./services/seoService');
 const { createFacultyService } = require('./services/facultyService');
+const { createTrackingLinkService } = require('./services/trackingLinkService');
 const { createScheduler } = require('./services/scheduler');
 const { createLevelService } = require('./services/levelService');
 const { createFeeService } = require('./services/feeService');
@@ -113,7 +116,8 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
       ...(llm.secretValues ? llm.secretValues() : []),
     ],
   });
-  const answerService = createAnswerService({ db, configService, llm, faqMatcher, retriever, ruleAssistant, classifier, broadcast, logger, securityGuard });
+  const dataAnswerer = createDataAnswerer({ db, configService, logger });
+  const answerService = createAnswerService({ db, configService, llm, faqMatcher, retriever, ruleAssistant, classifier, broadcast, logger, securityGuard, dataAnswerer, nextActions: createNextActions({ db, configService, logger }) });
   const ingestService = createIngestService({ db, llm, broadcast, uploadDir, logger, configService });
   const kbService = createKbService({ db, configService, broadcast, uploadDir });
   const faqService = createFaqService({ db, configService, broadcast });
@@ -144,6 +148,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   const seoService = createSeoService({ db, env, configService, logger });
   const facultyService = createFacultyService({ db, llm, mediaService, broadcast });
   const eventService = createEventService({ db, configService, otpService, zalo, broadcast, logger });
+  const trackingLinkService = createTrackingLinkService({ db, broadcast, logger });
   const prospectService = createProspectService({ db, configService, zalo, logger });
   const backupService = createBackupService({ db, env, configService, logger, ...(fetchImpl ? { fetchImpl } : {}) });
   const visitorHash = createVisitorHasher(env.VISITOR_HASH_SECRET);
@@ -227,7 +232,7 @@ function createContainer({ db = getDb(), logger = console, llmTransport, groqTra
   return {
     env, db, logger, isOriginAllowed, wsHub, broadcast, pgBus, configService, llm, aiMeter, aiKeyService, authService, staffService, classifier, faqMatcher, retriever, liveKnowledge,
     answerService, ingestService, kbService, faqService, handoffService, handbookService, contactCardService, recommendService, analyticsService,
-    maintenanceService, appointmentService, registrationService, importService, messengerService, levelService, mediaService, newsService, siteContentService, consultService, surveyService, popularQuestionService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, backupService, weeklyReport, eventService, prospectService, seoService, facultyService, jobRunner, scheduler, healthMonitor, changeNotifier, auditSeal, verifyAuditChain, telegramBot, telegramCommands, zalo, appointmentReminder, onBusEvent, refreshMajors,
+    maintenanceService, appointmentService, registrationService, importService, messengerService, levelService, mediaService, newsService, siteContentService, consultService, surveyService, popularQuestionService, feeService, quotaService, otpService, recommendQuestionService, visitorHash, backupService, weeklyReport, eventService, trackingLinkService, prospectService, seoService, facultyService, jobRunner, scheduler, healthMonitor, changeNotifier, auditSeal, verifyAuditChain, telegramBot, telegramCommands, zalo, appointmentReminder, onBusEvent, refreshMajors,
     pgBusState: () => ({ connected: pgBus.isConnected() }),
   };
 }

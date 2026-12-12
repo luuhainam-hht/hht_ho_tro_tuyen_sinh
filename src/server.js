@@ -101,6 +101,9 @@ function createApp(c) {
   const events = require('./routes/eventRoutes');
   app.use('/api/events', events.publicEventRoutes(deps));
   app.use('/api/admin/events', staff, events.adminEventRoutes(deps));
+  const qrLinks = require('./routes/trackingLinkRoutes');
+  app.use('/api/admin/qr-links', staff, qrLinks.adminQrLinkRoutes(deps));
+  app.get('/q/:code', qrLinks.qrRedirectRoute(deps));
   app.use('/api/admin/prospects', staff, require('./routes/prospectRoutes')(deps));
   app.use('/api/admin/faculties', staff, require('./routes/adminFacultyRoutes')(deps));
   app.use('/api/admin/news', staff, adminContent.adminNewsRoutes(deps));

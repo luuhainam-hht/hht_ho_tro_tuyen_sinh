@@ -321,6 +321,12 @@ legend { font-weight: 600; margin-bottom: 8px; }
 .msg-meta { margin-top: 8px; display: grid; gap: 6px; font-size: 0.8rem; color: var(--steel); white-space: normal; }
 .msg-meta a { color: var(--link); }
 .msg-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.next-actions { display: grid; gap: 6px; margin: 8px 0 4px; }
+.next-action { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--brand-soft); background: #fff; border-radius: 10px;
+  color: var(--ink); text-decoration: none; font: 600 .88rem var(--font-body); box-shadow: 0 1px 2px rgba(31,41,51,.06); }
+.next-action:hover, .next-action:focus-visible { border-color: var(--brand); background: var(--brand-soft); }
+.next-action > span:nth-child(2) { flex: 1; }
+.next-action__go { color: var(--brand); font-size: 1.2rem; line-height: 1; }
 .msg-actions button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 3px 10px; font: 500 0.8rem var(--font-body); cursor: pointer; color: var(--ink); }
 .msg-actions button[aria-pressed='true'] { background: var(--brand); color: #fff; border-color: var(--brand); }
 .typing { justify-self: start; color: var(--steel); font-size: 0.85rem; }
@@ -440,6 +446,11 @@ pre.chunk { white-space: pre-wrap; background: #f1f4f9; padding: 10px; border-ra
 .qr-box { margin: 0; display: grid; justify-items: center; gap: 8px; max-width: 220px; text-align: center; }
 .qr-box svg { display: block; width: 184px; height: 184px; border: 1px solid var(--line); border-radius: var(--radius-s); background: #fff; }
 .qr-box figcaption { line-height: 1.4; }
+/* Vé QR sự kiện (trang Sự kiện) */
+.ticket-panel { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; border-left: 4px solid var(--brand, #c8102e); }
+.ticket-panel h2 { font-size: 1.15rem; }
+.note .qr-box { margin-top: 12px; }
+@media (max-width: 600px) { .ticket-panel { grid-template-columns: 1fr; justify-items: center; text-align: center; } }
 .qr-actions { justify-content: center; }
 .recover summary { cursor: pointer; color: var(--link); font-weight: 600; width: fit-content; }
 .recover[open] { background: var(--section); border-radius: var(--radius-m); padding: 12px 16px; }
@@ -1181,13 +1192,17 @@ body:has(.compare-tray) .chat-launcher { bottom: 92px; }
 .fac-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 22px; background: var(--section); border-radius: 12px; padding: 14px 16px; margin: 6px 0 18px; }
 .fac-info dt { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--steel); }
 .fac-info dd { margin: 2px 0 0; overflow-wrap: anywhere; }
-.fac-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-bottom: 8px; }
-.fac-person { display: flex; gap: 14px; align-items: center; border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: #fff; }
-.fac-person img, .fac-person__ph { width: 76px; height: 76px; border-radius: 50%; object-fit: cover; object-position: center 20%; flex: none; background: #e4e7eb; }
-.fac-people--lead .fac-person img, .fac-people--lead .fac-person__ph { width: 96px; height: 96px; }
-.fac-person__ph { display: grid; place-items: center; font: 700 1.6rem var(--font-body); color: #fff; background: linear-gradient(135deg, #9aa5b1, #616e7c); }
-.fac-person strong { display: block; }
-.fac-person small { display: block; color: var(--steel); }
+.fac-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin-bottom: 8px; }
+.fac-person { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; border: 1px solid var(--line); border-radius: 14px; padding: 16px 12px; background: #fff; }
+.fac-person img, .fac-person__ph { width: 112px; height: 112px; border-radius: 50%; object-fit: cover; object-position: center 20%; flex: none; background: #e4e7eb; }
+.fac-people--lead .fac-person img, .fac-people--lead .fac-person__ph { width: 132px; height: 132px; }
+.fac-person__ph { display: grid; place-items: center; font: 700 2rem var(--font-body); color: #fff; background: linear-gradient(135deg, #9aa5b1, #616e7c); }
+.fac-person > div { width: 100%; min-width: 0; }
+/* Họ tên luôn trên một dòng; tên quá dài mới rút gọn bằng "…" (rê chuột xem đủ). */
+.fac-person strong { display: block; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .98rem; }
+.fac-person small { display: block; color: var(--steel); margin-top: 2px; }
+@media (max-width: 520px) { .fac-people { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .fac-person { padding: 14px 8px; } .fac-person strong { font-size: .9rem; } .fac-person img, .fac-person__ph, .fac-people--lead .fac-person img, .fac-people--lead .fac-person__ph { width: 96px; height: 96px; } }
+.mt-0 { margin-top: 0 !important; }
 .fac-majors { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .fac-major { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; text-decoration: none; color: var(--ink); background: #fff; }
 .fac-major strong { display: block; color: var(--brand); }
@@ -1206,3 +1221,18 @@ body:has(.compare-tray) .chat-launcher { bottom: 92px; }
 @media (max-width: 900px) { .fac-admin { grid-template-columns: 1fr; } .fac-list { position: static; grid-auto-flow: column; overflow-x: auto; } .fac-prow { grid-template-columns: 56px 1fr; } .fac-prow > .btn-row { grid-column: 1 / -1; } }
 .faculty-view h3 { margin-top: 24px; }
 .ai-fill > .btn, #fac-form > .btn { justify-self: start; width: auto; }
+
+/* Điểm danh sự kiện bằng vé QR (trang quản trị) */
+.checkin-result { border-left: 6px solid var(--line); }
+.checkin-result h3 { font-size: 1.25rem; margin-bottom: 4px; }
+.checkin-result--ok { border-left-color: #1f9d55; background: #effaf3; }
+.checkin-result--ok h3 { color: #17733f; }
+.checkin-result--warn { border-left-color: #d69e2e; background: #fffaeb; }
+.checkin-result--stop { border-left-color: var(--brand); background: var(--brand-soft); }
+.checkin-result--stop h3 { color: var(--brand-dark); }
+.inline-form { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.inline-form input { width: auto; min-width: 190px; }
+/* Mã QR theo kênh */
+.qr-spark { display: flex; align-items: flex-end; gap: 2px; height: 48px; margin-top: 8px; padding: 4px; background: #f7f8fa; border-radius: 6px; min-width: 220px; }
+.qr-spark span { flex: 1; background: var(--brand); border-radius: 2px 2px 0 0; opacity: .8; }
+tr.row-muted td { opacity: .6; }

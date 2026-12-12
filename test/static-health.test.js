@@ -92,7 +92,7 @@ function fakeDb(state) {
   return {
     async query(sql) {
       if (state.dbDown) throw new Error('connect ECONNREFUSED 10.0.0.5:5432');
-      if (/FROM ai_calls/.test(sql)) return { rows: [{ calls: state.calls || 0, errors: state.errors || 0, last_error: state.lastError || null }] };
+      if (/FROM ai_calls/.test(sql)) return { rows: [{ ok_calls: (state.calls || 0) - (state.errors || 0), errors: state.errors || 0, raw_errors: state.errors || 0, last_error: state.lastError || null, gemini_exhausted: 0 }] };
       if (/FROM jobs/.test(sql)) return { rows: [{ failed24h: state.failed || 0, stuck: 0 }] };
       return { rows: [{ '?column?': 1 }] };
     },
@@ -107,7 +107,7 @@ test('check(): bình thường / AI lỗi nhiều = warn / CSDL hỏng = down (k
   const w = await m.check();
   assert.equal(w.status, 'warn');
   assert.match(w.problems[0], /AI lỗi 7\/10.*hết hạn mức/);
-  Object.assign(state, { calls: 2, errors: 2 }); // quá ít lượt -> chưa kết luận
+  Object.assign(state, { calls: 4, errors: 4 }); // quá ít lượt -> chưa kết luận
   assert.equal((await m.check()).status, 'ok');
   state.dbDown = true;
   const d = await m.check();

@@ -627,6 +627,42 @@ const MIGRATIONS = [
                  '[{"group":"LEADER","title":"Trưởng khoa","name":"TS Kiều Thành Chung","photoPath":"/img/team/kieu-thanh-chung.jpg"},{"group":"LEADER","title":"Phó trưởng khoa","name":"ThS Phạm Quang Hiển"}]'::jsonb
           ON CONFLICT (name) DO NOTHING;`,
   },
+  {
+    // Mã QR theo kênh (tờ rơi, băng rôn, Facebook…) + vé QR điểm danh sự kiện.
+    id: '2026-12-12c-qr-kenh-ve-su-kien',
+    sql: `CREATE TABLE IF NOT EXISTS tracking_links (
+            id           BIGSERIAL PRIMARY KEY,
+            code         TEXT NOT NULL UNIQUE CHECK (code ~ '^[a-z0-9][a-z0-9-]{1,35}$'),
+            name         TEXT NOT NULL CHECK (char_length(name) BETWEEN 2 AND 120),
+            channel      TEXT NOT NULL DEFAULT 'OTHER' CHECK (channel IN ('FLYER', 'BANNER', 'FACEBOOK', 'ZALO', 'TIKTOK', 'SCHOOL', 'EVENT', 'OTHER')),
+            target_path  TEXT NOT NULL DEFAULT '/' CHECK (char_length(target_path) BETWEEN 1 AND 200),
+            note         TEXT NOT NULL DEFAULT '',
+            is_active    BOOLEAN NOT NULL DEFAULT TRUE,
+            scans        INT NOT NULL DEFAULT 0,
+            last_scan_at TIMESTAMPTZ,
+            created_by   BIGINT REFERENCES staff (id) ON DELETE SET NULL,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+          );
+          CREATE TABLE IF NOT EXISTS tracking_link_daily (
+            link_id  BIGINT NOT NULL REFERENCES tracking_links (id) ON DELETE CASCADE,
+            day      DATE NOT NULL,
+            scans    INT NOT NULL DEFAULT 0,
+            PRIMARY KEY (link_id, day)
+          );
+          DROP TRIGGER IF EXISTS trg_rev_tracking_links ON tracking_links;
+          CREATE TRIGGER trg_rev_tracking_links AFTER UPDATE OR DELETE ON tracking_links FOR EACH ROW EXECUTE FUNCTION hht_keep_revision('id', '');
+          ALTER TABLE event_registrations ADD COLUMN IF NOT EXISTS ticket_code TEXT;
+          ALTER TABLE event_registrations ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMPTZ;
+          ALTER TABLE event_registrations ADD COLUMN IF NOT EXISTS checked_in_by BIGINT REFERENCES staff (id) ON DELETE SET NULL;
+          UPDATE event_registrations SET ticket_code = 'SK-' || upper(substr(md5(random()::text || id::text), 1, 4)) || '-' || upper(substr(md5(id::text || random()::text), 1, 4))
+           WHERE ticket_code IS NULL;
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_event_registrations_ticket ON event_registrations (ticket_code);
+          ALTER TABLE audit_logs DROP CONSTRAINT IF EXISTS audit_logs_target_type_check;
+          ALTER TABLE audit_logs ADD CONSTRAINT audit_logs_target_type_check CHECK (target_type IN ('KB_DOCUMENT', 'FAQ', 'MAJOR',
+            'HANDOFF', 'CONFIG', 'STAFF', 'SYSTEM', 'APPOINTMENT', 'ADMISSION_ITEM', 'AI', 'AI_KEY', 'LEVEL', 'FEE', 'RECOMMEND', 'CONTACT_CARD',
+            'NEWS', 'SITE_CONTENT', 'MEDIA', 'REGISTRATION', 'IMPORT', 'PROSPECT', 'EVENT', 'BACKUP', 'REVISION', 'FACULTY', 'TRACKING_LINK'));`,
+  },
 ];
 
 async function upsertConfigDefaults(c) {

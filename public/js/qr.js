@@ -14,6 +14,7 @@
   const CODE_BODY = /^[0-9A-HJKMNP-TV-Z]{8}$/;
 
   const trackUrl = (code) => `${location.origin}/hen.html?code=${encodeURIComponent(code)}`;
+  const ticketUrl = (code) => `${location.origin}/su-kien.html?ve=${encodeURIComponent(code)}`;
 
   function build(text) {
     if (typeof qrcode !== 'function') throw new Error('Chưa nạp thư viện tạo mã QR');
@@ -77,6 +78,34 @@
     return CODE_BODY.test(s) ? `HS-${s.slice(0, 4)}-${s.slice(4)}` : null;
   }
 
+  /** Mã vé sự kiện SK-XXXX-XXXX từ URL trong QR (?ve=…) hoặc chuỗi gõ tay. */
+  function extractTicket(raw) {
+    let s = String(raw || '').trim();
+    try { const u = new URL(s); s = u.searchParams.get('ve') || ''; } catch { /* không phải URL */ }
+    s = s.toUpperCase().replace(/[\s-]/g, '');
+    if (s.startsWith('SK')) s = s.slice(2);
+    s = s.replace(/O/g, '0').replace(/[IL]/g, '1');
+    return CODE_BODY.test(s) ? `SK-${s.slice(0, 4)}-${s.slice(4)}` : null;
+  }
+
+  /** Vé tham dự sự kiện: t = { code, fullName, guests }, ev = { title, when, location }. */
+  function eventTicketQr(t, ev = {}) {
+    const url = ticketUrl(t.code);
+    let image;
+    try { image = svg(url, { label: `Vé QR ${t.code}` }); } catch { return null; }
+    const lines = [t.code, ev.title, ev.when, t.fullName ? `${t.fullName}${t.guests > 1 ? ` (${t.guests} người)` : ''}` : null, 'Xuất trình vé tại bàn đón tiếp'].filter(Boolean);
+    const dl = el('a', { class: 'btn btn--sm btn--primary', href: '#', download: `ve-su-kien-${t.code}.png` }, 'Tải vé (ảnh)');
+    dl.addEventListener('click', () => { dl.href = pngDataUrl(url, { lines }); });
+    const copy = el('button', { class: 'btn btn--sm', type: 'button' }, 'Chép đường dẫn vé');
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(url); toast('Đã chép đường dẫn vé – gửi qua Zalo cho mình để mở lại', 'ok'); } catch { toast(`Mã vé của em: ${t.code}`, 'ok'); }
+    });
+    return el('figure', { class: 'qr-box' },
+      image,
+      el('figcaption', { class: 'small' }, el('strong', {}, `Vé ${t.code}`), el('br'), 'Đưa mã này cho cán bộ quét khi đến sự kiện. Hãy tải ảnh hoặc chụp màn hình để dùng khi không có mạng.'),
+      el('div', { class: 'btn-row qr-actions no-print' }, dl, copy));
+  }
+
   /** Khối QR trên phiếu hẹn. appt: { code, date, startTime, endTime } */
   function ticketQr(a) {
     const url = trackUrl(a.code);
@@ -132,7 +161,7 @@
    * Hộp thoại quét: camera sau (nếu có) + nút chọn ảnh. Trả về mã hẹn đã chuẩn hóa, hoặc null nếu người dùng đóng.
    * Camera cần HTTPS hoặc localhost; truy cập qua http://IP-LAN thì chỉ dùng được "Chọn ảnh".
    */
-  function scan({ title = 'Quét mã QR lịch hẹn' } = {}) {
+  function scan({ title = 'Quét mã QR lịch hẹn', extract = extractCode, wrongText = 'Mã QR này không phải mã lịch hẹn HS-XXXX-XXXX.' } = {}) {
     return new Promise((resolve) => {
       let stream = null; let raf = 0; let done = false;
       const video = document.createElement('video');
@@ -157,9 +186,9 @@
         resolve(code);
       };
       const accept = (text) => {
-        const code = extractCode(text);
+        const code = extract(text);
         if (code) { if (navigator.vibrate) navigator.vibrate(60); finish(code); return true; }
-        status.textContent = 'Mã QR này không phải mã lịch hẹn HS-XXXX-XXXX.';
+        status.textContent = wrongText;
         return false;
       };
 
@@ -216,5 +245,5 @@
     });
   }
 
-  window.hhtQr = { svg, pngDataUrl, extractCode, ticketQr, scan, scanImageFile, trackUrl };
+  window.hhtQr = { svg, pngDataUrl, extractCode, extractTicket, ticketQr, eventTicketQr, scan, scanImageFile, trackUrl, ticketUrl };
 })();

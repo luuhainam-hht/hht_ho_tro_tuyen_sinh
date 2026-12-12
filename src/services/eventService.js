@@ -11,6 +11,20 @@ const auditRepository = require('../repositories/auditRepository');
 const requestContext = require('../utils/requestContext');
 const { fill, templateData } = require('../utils/templateData');
 const { vnClock, addDays } = require('../utils/time');
+const crypto = require('node:crypto');
+
+const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const genTicket = () => { let x = ''; for (let i = 0; i < 8; i += 1) x += ALPHABET[crypto.randomInt(ALPHABET.length)]; return `SK-${x.slice(0, 4)}-${x.slice(4)}`; };
+/** "sk a1b2 c3d4", URL /su-kien.html?ve=SK-…, đọc nhầm O/I/L -> chuẩn SK-XXXX-XXXX hoặc null. */
+function normTicket(raw) {
+  let t = String(raw || '').trim();
+  try { t = new URL(t).searchParams.get('ve') || ''; } catch { /* không phải URL */ }
+  t = t.toUpperCase().replace(/[\s-]/g, '');
+  if (t.startsWith('SK')) t = t.slice(2);
+  t = t.replace(/O/g, '0').replace(/[IL]/g, '1');
+  return /^[0-9A-HJKMNP-TV-Z]{8}$/.test(t) ? `SK-${t.slice(0, 4)}-${t.slice(4)}` : null;
+}
+const maskPhone = (p) => (p ? `${String(p).slice(0, 3)}****${String(p).slice(-3)}` : null);
 
 const KINDS = Object.freeze({ OPEN_DAY: 'Ngày hội tư vấn', CAMPUS_TOUR: 'Tham quan Trường', ONLINE: 'Tư vấn trực tuyến', OTHER: 'Sự kiện khác' });
 const STATUSES = Object.freeze({ DRAFT: 'Bản nháp', PUBLISHED: 'Đang nhận đăng ký', CLOSED: 'Đã đóng đăng ký', CANCELLED: 'Đã hủy' });
@@ -55,15 +69,17 @@ function createEventService({ db, configService, otpService = null, zalo = null,
       if (e.capacity && e.taken - already + guests > e.capacity) {
         throw new HttpError(409, `Sự kiện chỉ còn ${Math.max(0, e.capacity - e.taken + already)} chỗ`);
       }
+      // Vé QR: giữ nguyên mã cũ khi đăng ký lại (vé đã tải về vẫn dùng được); người đã điểm danh không bị đưa về "đã đăng ký".
       const { rows: up } = await c.query(
-        `INSERT INTO event_registrations (event_id, full_name, phone, email, guests, consent, source)
-         VALUES (?, ?, ?, ?, ?, TRUE, ?)
+        `INSERT INTO event_registrations (event_id, full_name, phone, email, guests, consent, source, ticket_code)
+         VALUES (?, ?, ?, ?, ?, TRUE, ?, ?)
          ON CONFLICT (event_id, phone) DO UPDATE SET full_name = EXCLUDED.full_name, email = EXCLUDED.email, guests = EXCLUDED.guests,
-           status = 'REGISTERED', reminded_at = NULL
-         RETURNING id, (xmax <> 0) AS updated`, [eventId, fullName, phone, email, guests, ctx.source],
+           status = CASE WHEN event_registrations.status = 'ATTENDED' THEN 'ATTENDED' ELSE 'REGISTERED' END, reminded_at = NULL,
+           ticket_code = COALESCE(event_registrations.ticket_code, EXCLUDED.ticket_code)
+         RETURNING id, ticket_code, (xmax <> 0) AS updated`, [eventId, fullName, phone, email, guests, ctx.source, genTicket()],
       );
       await auditRepository.insert(c, { actorId: null, action: 'EVENT_REGISTERED', targetType: 'EVENT', targetId: String(eventId), ip, payload: { guests, updated: up[0].updated } });
-      return { event: publicView({ ...e, taken: e.taken - already + guests }), updated: up[0].updated };
+      return { event: publicView({ ...e, taken: e.taken - already + guests }), updated: up[0].updated, ticket: { code: up[0].ticket_code, fullName, guests } };
     });
     broadcast('EVENT_REGISTERED', { eventId: Number(eventId) });
     return out;
@@ -130,9 +146,51 @@ function createEventService({ db, configService, otpService = null, zalo = null,
     return rows;
   }
 
+  // ----- Vé QR -----
+  async function findTicket(code) {
+    const t = normTicket(code);
+    if (!t) return null;
+    const { rows } = await db.query(
+      `SELECT r.*, e.title, e.location, e.starts_at, e.ends_at, e.kind, e.status AS event_status, e.id AS ev_id
+         FROM event_registrations r JOIN admission_events e ON e.id = r.event_id WHERE r.ticket_code = ?`, [t]);
+    return rows[0] || null;
+  }
+  const ticketView = (r) => ({
+    code: r.ticket_code, fullName: r.full_name, phone: maskPhone(r.phone), guests: r.guests, status: r.status, checkedInAt: r.checked_in_at,
+    event: { id: Number(r.ev_id), title: r.title, kindLabel: KINDS[r.kind], location: r.location, startsAt: r.starts_at, endsAt: r.ends_at, cancelled: r.event_status === 'CANCELLED' },
+  });
+
+  /** Thí sinh mở lại vé (quét QR bằng camera điện thoại thường hoặc bấm đường dẫn đã lưu). */
+  async function ticket(code) {
+    const r = await findTicket(code);
+    if (!r || r.event_status === 'DRAFT') throw new HttpError(404, 'Không tìm thấy vé, vui lòng kiểm tra lại mã');
+    return ticketView(r);
+  }
+
+  /**
+   * Cán bộ quét vé ở cửa: đánh dấu đã tham dự. eventId (nếu có) = sự kiện đang điểm danh, vé của sự kiện khác bị báo.
+   * Quét lại vé đã điểm danh: báo "đã điểm danh lúc…" (không ghi lại).
+   */
+  async function checkIn(code, { eventId = null, actor, ip }) {
+    const r = await findTicket(code);
+    if (!r) throw new HttpError(404, 'Vé không hợp lệ hoặc không có trong hệ thống');
+    if (eventId && Number(r.ev_id) !== Number(eventId)) throw new HttpError(409, `Vé này của sự kiện khác: ${r.title}`);
+    if (r.status === 'CANCELLED') throw new HttpError(409, `Lượt đăng ký của ${r.full_name || 'thí sinh'} đã hủy`);
+    if (r.status === 'ATTENDED') return { ...ticketView(r), already: true };
+    const { rows } = await db.query(
+      `UPDATE event_registrations SET status = 'ATTENDED', checked_in_at = now(), checked_in_by = ? WHERE id = ? AND status <> 'ATTENDED' RETURNING checked_in_at`,
+      [actor.id, r.id]);
+    await auditRepository.insert(db, { actorId: actor.id, action: 'EVENT_CHECK_IN', targetType: 'EVENT', targetId: String(r.ev_id), ip, payload: { regId: Number(r.id) } });
+    broadcast('EVENT_REGISTERED', { eventId: Number(r.ev_id) });
+    return { ...ticketView({ ...r, status: 'ATTENDED', checked_in_at: rows[0]?.checked_in_at || new Date() }), already: !rows[0] };
+  }
+
   async function setAttendance(regId, status, { actor, ip }) {
     if (!['REGISTERED', 'ATTENDED', 'CANCELLED'].includes(status)) throw new HttpError(400, 'Trạng thái không hợp lệ');
-    const { rows } = await db.query('UPDATE event_registrations SET status = ? WHERE id = ? RETURNING event_id', [status, regId]);
+    const { rows } = await db.query(
+      `UPDATE event_registrations SET status = ?, checked_in_at = CASE WHEN ? = 'ATTENDED' THEN COALESCE(checked_in_at, now()) ELSE NULL END,
+              checked_in_by = CASE WHEN ? = 'ATTENDED' THEN COALESCE(checked_in_by, ?) ELSE NULL END
+        WHERE id = ? RETURNING event_id`, [status, status, status, actor.id, regId]);
     if (!rows[0]) throw new HttpError(404, 'Không tìm thấy lượt đăng ký');
     await auditRepository.insert(db, { actorId: actor.id, action: 'EVENT_ATTENDANCE', targetType: 'EVENT', targetId: String(rows[0].event_id), ip, payload: { regId, status } });
     return { ok: true };
@@ -212,7 +270,7 @@ function createEventService({ db, configService, otpService = null, zalo = null,
     return { ok: true };
   }
 
-  return { publicList, register, adminList, save, remove, registrations, setAttendance, remindTick, remindDue, markReminded, KINDS, STATUSES };
+  return { publicList, register, adminList, save, remove, registrations, setAttendance, ticket, checkIn, normTicket, remindTick, remindDue, markReminded, KINDS, STATUSES };
 }
 
 module.exports = { createEventService, KINDS, STATUSES };

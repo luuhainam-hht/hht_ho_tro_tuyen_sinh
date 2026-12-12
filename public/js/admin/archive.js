@@ -10,7 +10,7 @@
   const TABLE_VI = {
     majors: 'Ngành học', major_programs: 'Thông tin tuyển sinh theo hệ', admission_levels: 'Hệ đào tạo', admission_items: 'Hồ sơ / hướng dẫn',
     enrollment_fee_items: 'Kinh phí nhập học', faq_entries: 'Hỏi đáp', news_posts: 'Tin tức', site_contents: 'Chữ trên trang', contact_cards: 'Thẻ cán bộ tư vấn',
-    recommend_questions: 'Câu hỏi khảo sát', holidays: 'Ngày nghỉ', admission_events: 'Sự kiện tuyển sinh', faculty_profiles: 'Hồ sơ khoa',
+    recommend_questions: 'Câu hỏi khảo sát', holidays: 'Ngày nghỉ', admission_events: 'Sự kiện tuyển sinh', faculty_profiles: 'Hồ sơ khoa', tracking_links: 'Mã QR theo kênh',
   };
   /** Tên cột -> tiếng Việt (cột không có trong bảng thì hiện nguyên tên). */
   const COL_VI = {

@@ -14,7 +14,7 @@ const CHECK_EVERY_MS = 60_000; // kiểm tra mỗi phút: sự cố được bá
 const ERROR_DEDUPE_MS = 10 * 60_000; // cùng một lỗi chỉ báo lại sau 10 phút
 const ERROR_MAX_PER_HOUR = 20;
 const AI_WINDOW_MIN = 15;
-const AI_MIN_CALLS = 3;           // ít hơn số lượt này thì chưa kết luận tỉ lệ lỗi
+const AI_MIN_CALLS = 5;           // ít hơn số lượt này thì chưa kết luận tỉ lệ lỗi
 const AI_ERROR_RATE_WARN = 0.5;
 const DB_SLOW_MS = 1500;
 const JOB_STUCK_MIN = 30;
@@ -42,15 +42,28 @@ function createHealthMonitor({ db, llm, env = {}, fetchImpl = globalThis.fetch, 
     const configured = Boolean(llm?.available?.());
     if (!configured) return { ok: true, configured, note: 'Chưa có khóa AI – trợ lý trả lời bằng Hỏi đáp + trích dẫn văn bản' };
     try {
+      // Chỉ tính lỗi người dùng thực sự gặp: bỏ lượt EMBED (lỗi thì tự chuyển sang tìm theo từ khóa) và lỗi đã được
+      // cứu bằng lượt thành công cùng loại ngay sau đó (đổi khóa/đổi nhà cung cấp) – trước đây "hết khóa Gemini" nhưng
+      // Groq vẫn trả lời bình thường cũng bị báo "AI lỗi".
       const { rows } = await db.query(
-        `SELECT COUNT(*)::int AS calls, COUNT(*) FILTER (WHERE NOT ok)::int AS errors,
-                (ARRAY_AGG(error_kind ORDER BY created_at DESC) FILTER (WHERE NOT ok))[1] AS last_error
-           FROM ai_calls WHERE created_at > now() - make_interval(mins => ?) AND task <> 'TEST'`, [AI_WINDOW_MIN]);
-      const { calls, errors, last_error: lastError } = rows[0];
+        `WITH w AS (SELECT * FROM ai_calls a WHERE created_at > now() - make_interval(mins => ?) AND task NOT IN ('TEST', 'EMBED'))
+         SELECT COUNT(*) FILTER (WHERE ok)::int AS ok_calls,
+                COUNT(*) FILTER (WHERE NOT ok AND NOT EXISTS (
+                  SELECT 1 FROM ai_calls b WHERE b.ok AND b.task = w.task AND b.created_at >= w.created_at AND b.created_at < w.created_at + interval '90 seconds'))::int AS errors,
+                COUNT(*) FILTER (WHERE NOT ok)::int AS raw_errors,
+                (ARRAY_AGG(error_kind ORDER BY created_at DESC) FILTER (WHERE NOT ok))[1] AS last_error,
+                COUNT(*) FILTER (WHERE NOT ok AND provider = 'GEMINI' AND error_kind IN ('NO_KEY', 'RATE_LIMIT', 'QUOTA'))::int AS gemini_exhausted
+           FROM w`, [AI_WINDOW_MIN]);
+      const { ok_calls: okCalls, errors, raw_errors: rawErrors, last_error: lastError, gemini_exhausted: geminiExhausted } = rows[0];
+      const calls = okCalls + errors;
       const errorRate = calls ? errors / calls : 0;
       const bad = calls >= AI_MIN_CALLS && errorRate >= AI_ERROR_RATE_WARN;
+      const note = geminiExhausted && !bad
+        ? `Khóa Gemini đang hết hạn mức (${geminiExhausted} lượt), trợ lý đã tự chuyển sang nhà cung cấp khác – nên thêm khóa ở Cài đặt AI`
+        : undefined;
       return {
-        ok: !bad, configured, windowMinutes: AI_WINDOW_MIN, calls, errors, errorRate: Math.round(errorRate * 100) / 100, lastError: lastError || null,
+        ok: !bad, configured, windowMinutes: AI_WINDOW_MIN, calls, errors, rawErrors, errorRate: Math.round(errorRate * 100) / 100, lastError: lastError || null,
+        ...(note ? { note } : {}),
         ...(bad ? { problem: `AI lỗi ${errors}/${calls} lượt trong ${AI_WINDOW_MIN} phút (lỗi gần nhất: ${describeAiError(lastError)})` } : {}),
       };
     } catch (err) {

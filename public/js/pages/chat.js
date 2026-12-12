@@ -44,6 +44,13 @@
         m.append(el('div', {}, `${SOURCE_NOTE[meta.source] || 'Nguồn'}: `,
           meta.citations.map((c, i) => [i ? '; ' : '', c.url ? el('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer' }, c.title) : c.title, c.official ? ' (chính thức)' : '', c.pages ? ` (tr. ${c.pages})` : ''])));
       }
+      // Thẻ bước tiếp theo (đăng ký ngành, Ngày hội, ước tính chi phí…): khung chat nhúng thì mở ở trang chính.
+      if (meta.nextActions?.length) {
+        const ICON = { REGISTER: '📝', EVENT: '🎪', COMPARE: '⚖️', COST: '💰', BOOK: '📅', SURVEY: '🧭' };
+        m.append(el('div', { class: 'next-actions' }, meta.nextActions.map((a) => el('a', {
+          class: 'next-action', href: a.url, target: embedded ? '_top' : '_blank', rel: embedded ? null : 'noopener',
+        }, el('span', { 'aria-hidden': 'true' }, ICON[a.kind] || '➜'), el('span', {}, a.label), el('span', { class: 'next-action__go', 'aria-hidden': 'true' }, '›')))));
+      }
       if (meta.suggestions?.length) {
         m.append(el('div', {}, 'Có thể bạn muốn hỏi:'),
           el('div', { class: 'msg-actions' }, meta.suggestions.map((s) => el('button', { type: 'button', 'data-action': 'suggest', 'data-q': s.question }, s.question))));
