@@ -1236,3 +1236,6 @@ body:has(.compare-tray) .chat-launcher { bottom: 92px; }
 .qr-spark { display: flex; align-items: flex-end; gap: 2px; height: 48px; margin-top: 8px; padding: 4px; background: #f7f8fa; border-radius: 6px; min-width: 220px; }
 .qr-spark span { flex: 1; background: var(--brand); border-radius: 2px 2px 0 0; opacity: .8; }
 tr.row-muted td { opacity: .6; }
+
+/* Đổi ngành tại chỗ (trang chi tiết ngành) */
+#major-detail.is-loading { opacity: .45; pointer-events: none; transition: opacity .15s; }

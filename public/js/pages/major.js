@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const { money, params, fmtDate } = hht;
-  const code = params().get('code');
+  let code = params().get('code');
 
   /** Cột theo danh mục hệ tuyển sinh (thứ tự Phòng Tuyển sinh đặt); bản dưới đây dùng khi chưa tải được danh mục. */
   let LEVELS = [
@@ -146,7 +146,8 @@
     $('#major-faculty').replaceChildren(facOk ? el('a', { class: 'faculty-link', href: `/khoa.html?ten=${encodeURIComponent(m.faculty)}` }, `Khoa ${m.faculty}`)
       : hht.facultyLink(m.faculty, cfg, { label: `Khoa ${m.faculty}` }), m.occupation_code ? ` · Mã nghề ${m.occupation_code}` : '');
     if (metaAll.levelList?.length) LEVELS = metaAll.levelList.map((l) => [l.code, l.abbr, l.shortName === l.abbr ? l.name : l.shortName]);
-    if (m.cover_url) { $('#major-head').classList.add('page-head--cover'); $('#major-head').style.setProperty('--cover', `url("${m.cover_url}")`); }
+    $('#major-head').classList.toggle('page-head--cover', Boolean(m.cover_url));
+    if (m.cover_url) $('#major-head').style.setProperty('--cover', `url("${m.cover_url}")`); else $('#major-head').style.removeProperty('--cover');
 
     // Thông tin nhanh ngay dưới tên ngành: hệ, học phí, thu nhập, tuyển dụng ngay
     const lv = LEVELS.filter(([k]) => m.levels.includes(k)).map(([, s]) => s);
@@ -256,4 +257,32 @@
   });
 
   load().catch((e) => { $('#major-name').textContent = 'Không tìm thấy ngành'; toast(e.message, 'error'); });
+
+  /**
+   * Bấm sang ngành khác ngay trong trang (tab "Về khoa" › Nghề đào tạo, "Cùng khoa"): đổi nội dung tại chỗ,
+   * không tải lại trang, mở tab Tổng quan của ngành mới và cuộn lên đầu. Nút Quay lại của trình duyệt vẫn dùng được.
+   */
+  async function switchTo(next, { push = true } = {}) {
+    if (!next) return;
+    const detail = $('#major-detail');
+    detail.classList.add('is-loading');
+    if (push) history.pushState({ code: next }, '', `/nganh-chi-tiet.html?code=${encodeURIComponent(next)}#tong-quan`);
+    code = next;
+    try {
+      await load();
+      $('#major-head').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) { toast(e.message, 'error'); } finally { detail.classList.remove('is-loading'); }
+  }
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('#major-detail a[href^="/nganh-chi-tiet.html?code="]');
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target === '_blank') return;
+    const next = new URL(a.href, location.origin).searchParams.get('code');
+    e.preventDefault();
+    if (next === code) { $('#major-detail [data-tab="tong-quan"]')?.click(); $('#major-head').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    switchTo(next);
+  });
+  window.addEventListener('popstate', () => {
+    const back = params().get('code');
+    if (back && back !== code) switchTo(back, { push: false });
+  });
 })();

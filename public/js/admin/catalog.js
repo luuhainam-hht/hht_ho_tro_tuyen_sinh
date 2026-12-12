@@ -145,12 +145,25 @@
       el('label', { class: 'check' }, el('input', { type: 'checkbox', name: 'profileIsSample', checked: d.profile_is_sample === true }), 'Hiện ghi chú "mô tả mang tính tham khảo, đang hoàn thiện" (bỏ chọn khi nội dung đã chính thức)'));
   }
 
+  /** Ô chọn khoa: danh sách xổ xuống đủ các khoa (đổi khoa cho ngành), thêm mục "Khoa khác…" để gõ tên khoa mới. */
+  function facultyPicker(current) {
+    const list = [...new Set([...allFaculties, current].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+    const other = el('input', { name: 'facultyNew', maxlength: '120', placeholder: 'Tên khoa mới', class: current ? 'hidden mt-s' : 'hidden mt-s', 'aria-label': 'Tên khoa mới' });
+    const sel = el('select', { name: 'faculty', required: true },
+      current ? null : el('option', { value: '' }, '– Chọn khoa –'),
+      list.map((f) => el('option', { value: f, selected: f === current }, f)),
+      el('option', { value: '__new' }, '+ Khoa khác (gõ tên)…'));
+    sel.addEventListener('change', () => { other.classList.toggle('hidden', sel.value !== '__new'); if (sel.value === '__new') other.focus(); });
+    return el('label', {}, 'Khoa', sel, other,
+      current ? el('span', { class: 'hint' }, 'Chọn khoa khác để chuyển ngành sang khoa đó') : null);
+  }
+
   function majorEditor(m = null) {
     const creating = !m;
     const d = m || { levels: [], programs: [], is_active: true, faculty: majorScope || '' };
     const facultyField = majorScope
       ? el('label', {}, 'Khoa', el('input', { name: 'faculty', value: majorScope, disabled: true }), el('span', { class: 'hint' }, 'Cán bộ Khoa chỉ quản lý ngành của khoa mình'))
-      : el('label', {}, 'Khoa', el('input', { name: 'faculty', value: d.faculty || '', list: 'major-faculties', required: true }));
+      : facultyPicker(d.faculty || '');
     const preview = el('p', { class: 'small muted mb-0', id: 'support-preview' });
     const form = el('form', { class: 'form panel mb-m', 'data-action': 'major-save', 'data-code': d.code || '' },
       el('h3', {}, creating ? 'Thêm ngành mới' : `Sửa ngành: ${d.name}`),
@@ -289,7 +302,10 @@
       recommendPriority: fd.get('recommendPriority') === 'on',
     };
     if (quotaOn && body.quotaLimit === '') throw new Error('Nhập số hồ sơ tối đa hoặc bỏ chọn "Giới hạn chỉ tiêu"');
-    if (!majorScope) body.faculty = fd.get('faculty');
+    if (!majorScope) {
+      body.faculty = fd.get('faculty') === '__new' ? String(fd.get('facultyNew') || '').trim() : fd.get('faculty');
+      if (!body.faculty) throw new Error('Chọn khoa hoặc gõ tên khoa mới');
+    }
     if (fd.get('code')) body.code = fd.get('code');
     if (fd.get('newCode')) body.newCode = String(fd.get('newCode')).trim();
     return body;
